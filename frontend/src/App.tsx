@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import {
-  Activity, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, ChevronRight,
-  BookOpen, CalendarPlus, CircleHelp, Clock3, Fingerprint, FolderOpen, MapPin,
-  KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, Settings, ShieldCheck, UserRound, Users, X,
+  Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
+  BookOpen, CalendarPlus, CircleHelp, Clock3, Fingerprint, FolderOpen, Landmark, MapPin,
+  KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
 import { useClock, useReloadable } from './hooks'
@@ -22,6 +22,7 @@ export type User = {
   full_name: string
   email: string
   username: string | null
+  phone?: string | null
   college_id: number
   department_id: number | null
   shift_id: number | null
@@ -31,6 +32,17 @@ export type User = {
   face_enrollment_status: string
   college_name?: string | null
   college_code?: string | null
+  gender?: string | null
+  qualification?: string | null
+  specialization?: string | null
+  experience_years?: number | null
+  address?: string | null
+  pan_number?: string | null
+  bank_name?: string | null
+  bank_account_no?: string | null
+  bank_ifsc?: string | null
+  bank_branch?: string | null
+  upi_id?: string | null
 }
 type Attendance = {
   id: number
@@ -67,6 +79,7 @@ type WeeklyLecture = {
   subject: string
   course_name: string | null
   semester?: number | null
+  lecture_date?: string | null
   day_of_week: number
   start_time: string
   end_time: string
@@ -1349,17 +1362,45 @@ function AdditionalLecturesPage({ user }: { user: User }) {
   const manager = isManager(user.role)
   const [lectureDate, setLectureDate] = useState(localDate())
   const [subject, setSubject] = useState('')
-  const [startTime, setStartTime] = useState('')
-  const [endTime, setEndTime] = useState('')
+  const [startTime, setStartTime] = useState('10:00')
+  const [endTime, setEndTime] = useState('11:00')
   const [room, setRoom] = useState('')
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
+
   const { data: requests, error: loadError, loading, reload } = useReloadable(
     () => fetchJson<AdditionalLectureRequest[]>(manager ? '/admin/additional-lectures' : '/additional-lectures/mine'),
     `additional-lectures:${user.id}:${manager}`,
   )
+
+  const items = requests || []
+  const pendingCount = items.filter((r) => r.status === 'pending').length
+  const approvedCount = items.filter((r) => r.status === 'approved').length
+  const rejectedCount = items.filter((r) => r.status === 'rejected').length
+
+  const filteredRequests = items.filter((r) => {
+    if (statusFilter === 'all') return true
+    return r.status === statusFilter
+  })
+
+  // Calculate duration preview
+  const durationPreview = useMemo(() => {
+    if (!startTime || !endTime) return null
+    try {
+      const [sh, sm] = startTime.split(':').map(Number)
+      const [eh, em] = endTime.split(':').map(Number)
+      const diff = (eh * 60 + em) - (sh * 60 + sm)
+      if (diff <= 0) return 'Invalid time (End must be after Start)'
+      const h = Math.floor(diff / 60)
+      const m = diff % 60
+      return `${h > 0 ? `${h} hr ` : ''}${m > 0 ? `${m} min` : ''}`.trim() || '1 hr'
+    } catch {
+      return null
+    }
+  }, [startTime, endTime])
 
   async function submitRequest(event: FormEvent) {
     event.preventDefault()
@@ -1375,10 +1416,8 @@ function AdditionalLecturesPage({ user }: { user: User }) {
         room: room || null,
         reason,
       })
-      setMessage('Your additional lecture request was sent for approval.')
+      setMessage('Your additional lecture request was submitted and forwarded to your HOD for approval.')
       setSubject('')
-      setStartTime('')
-      setEndTime('')
       setRoom('')
       setReason('')
       await reload()
@@ -1404,39 +1443,280 @@ function AdditionalLecturesPage({ user }: { user: User }) {
 
   return (
     <div className="page-content">
-      <PageHeading eyebrow="ADDITIONAL CLASSES" title={manager ? 'Additional lecture requests' : 'Request an additional lecture'} description={manager ? 'Review extra teaching requests from your college or department.' : 'Request approval for a class outside your regular timetable.'} />
+      <PageHeading
+        eyebrow="EXTRA & COMPENSATORY CLASSES"
+        title={manager ? 'Additional Lecture Management' : 'Additional Lectures'}
+        description={manager ? 'Review, approve, or reject ad-hoc and compensatory lecture requests from visiting faculty.' : 'Schedule extra classes, syllabus catch-up sessions, or compensatory lectures outside your weekly timetable.'}
+      />
+
       {(error || loadError) && <ErrorBanner message={error || loadError} />}
       {message && <div className="notice notice-success"><Check size={17} />{message}</div>}
-      {!manager && <section className="panel">
-        <div className="panel-heading"><div><h3>New lecture request</h3><p className="muted">Your request is sent to your HOD and college administrator.</p></div><CalendarPlus size={19} className="panel-icon" /></div>
-        <form className="form-grid" onSubmit={(event) => void submitRequest(event)}>
-          <label>Lecture date<input type="date" value={lectureDate} min={localDate()} onChange={(event) => setLectureDate(event.target.value)} required /></label>
-          <label>Subject<input value={subject} onChange={(event) => setSubject(event.target.value)} required maxLength={200} /></label>
-          <label>Start time<input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} required /></label>
-          <label>End time<input type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} required /></label>
-          <label>Room (optional)<input value={room} onChange={(event) => setRoom(event.target.value)} maxLength={100} /></label>
-          <label className="full-field">Reason<textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={2} required maxLength={2000} /></label>
-          <div className="full-field"><button className="button button-primary" disabled={busy}>{busy ? 'Sending…' : 'Submit request'} <ChevronRight size={15} /></button></div>
-        </form>
-      </section>}
-      <section className="panel">
-        <div className="panel-heading"><div><h3>{manager ? 'Requests for review' : 'My requests'}</h3><p className="muted">{requests?.length || 0} request{requests?.length === 1 ? '' : 's'}</p></div></div>
-        {loading ? <Loading /> : requests?.length ? <div className="additional-lecture-list">{requests.map((item) => (
-          <article className="additional-lecture-card" key={item.id}>
-            <div className="additional-lecture-copy">
-              <div className="additional-lecture-title"><strong>{item.subject}</strong><StatusBadge status={item.status} /></div>
-              <span>{manager ? `${item.user_name} · ${item.employee_id}` : new Date(`${item.lecture_date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}</span>
-              {manager && <span>{new Date(`${item.lecture_date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}{item.department ? ` · ${item.department}` : ''}</span>}
-              <span>{item.start_time} – {item.end_time}{item.room ? ` · Room: ${item.room}` : ''}</span>
-              <p>{item.reason}</p>
-              {item.review_remarks && <small>Review note: {item.review_remarks}</small>}
+
+      {/* Top Analytical KPI Metric Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px' }}>
+          <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Total Requests</span>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{items.length}</div>
+          <span style={{ fontSize: '11px', color: '#64748b' }}>Extra lectures logged</span>
+        </div>
+
+        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px', padding: '14px 16px' }}>
+          <span style={{ fontSize: '11px', fontWeight: 700, color: '#16a34a', textTransform: 'uppercase' }}>Approved & Scheduled</span>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#15803d', marginTop: '2px' }}>{approvedCount}</div>
+          <span style={{ fontSize: '11px', color: '#166534' }}>Synced to timetable & attendance</span>
+        </div>
+
+        <div style={{ background: '#fefce8', border: '1px solid #fef08a', borderRadius: '12px', padding: '14px 16px' }}>
+          <span style={{ fontSize: '11px', fontWeight: 700, color: '#ca8a04', textTransform: 'uppercase' }}>Pending Review</span>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#a16207', marginTop: '2px' }}>{pendingCount}</div>
+          <span style={{ fontSize: '11px', color: '#854d0e' }}>Awaiting HOD approval</span>
+        </div>
+
+        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '14px 16px' }}>
+          <span style={{ fontSize: '11px', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>Rejected</span>
+          <div style={{ fontSize: '22px', fontWeight: 800, color: '#b91c1c', marginTop: '2px' }}>{rejectedCount}</div>
+          <span style={{ fontSize: '11px', color: '#991b1b' }}>Declined requests</span>
+        </div>
+      </div>
+
+      {/* Faculty Request Form */}
+      {!manager && (
+        <section className="panel" style={{ borderRadius: '14px', marginBottom: '20px' }}>
+          <div className="panel-heading">
+            <div>
+              <h3><CalendarPlus size={18} style={{ color: '#2563eb' }} /> Request an Additional Lecture</h3>
+              <p className="muted">Specify the date, time slot, subject, and reason. Once your HOD approves, it immediately populates on your Attendance Tracker.</p>
             </div>
-            {manager && item.status === 'pending' && <div className="additional-lecture-actions">
-              <button className="button button-primary" disabled={busy} onClick={() => void reviewRequest(item, true)}>Approve</button>
-              <button className="button button-secondary" disabled={busy} onClick={() => void reviewRequest(item, false)}>Reject</button>
-            </div>}
-          </article>
-        ))}</div> : <EmptyState icon={CalendarPlus} title={manager ? 'No lecture requests to review' : 'No additional lecture requests yet'} detail={manager ? 'New requests from faculty and staff will appear here.' : 'Requests you submit will appear here with their approval status.'} />}
+          </div>
+          <form className="form-grid" onSubmit={(event) => void submitRequest(event)}>
+            <label>
+              Lecture Date
+              <input
+                type="date"
+                value={lectureDate}
+                min={localDate()}
+                onChange={(event) => setLectureDate(event.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              Subject & Topic
+              <input
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+                placeholder="e.g. Distributed Systems (Unit 4 Revision)"
+                required
+                maxLength={200}
+              />
+            </label>
+
+            <label>
+              Start Time
+              <input
+                type="time"
+                value={startTime}
+                onChange={(event) => setStartTime(event.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              End Time {durationPreview && <span style={{ color: '#2563eb', fontWeight: 600 }}>({durationPreview})</span>}
+              <input
+                type="time"
+                value={endTime}
+                onChange={(event) => setEndTime(event.target.value)}
+                required
+              />
+            </label>
+
+            <label>
+              Room / Lab
+              <input
+                value={room}
+                onChange={(event) => setRoom(event.target.value)}
+                placeholder="e.g. LH-302 or CS Lab 2"
+                maxLength={100}
+              />
+            </label>
+
+            <label className="full-field">
+              Reason / Academic Objective
+              <textarea
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={2}
+                placeholder="e.g. Compensatory lecture for missed session on Monday / Extra revision lab before semester practicals."
+                required
+                maxLength={2000}
+              />
+            </label>
+
+            <div className="full-field">
+              <button className="button button-primary" disabled={busy}>
+                {busy ? 'Submitting request...' : 'Submit Lecture Request'} <ChevronRight size={15} />
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Filter Tabs */}
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0', marginBottom: '16px' }}>
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          style={{
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: statusFilter === 'all' ? '3px solid #2563eb' : '3px solid transparent',
+            color: statusFilter === 'all' ? '#2563eb' : '#64748b',
+            fontWeight: statusFilter === 'all' ? 700 : 500,
+            fontSize: '13px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          All Requests ({items.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('pending')}
+          style={{
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: statusFilter === 'pending' ? '3px solid #2563eb' : '3px solid transparent',
+            color: statusFilter === 'pending' ? '#2563eb' : '#64748b',
+            fontWeight: statusFilter === 'pending' ? 700 : 500,
+            fontSize: '13px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          Pending ({pendingCount})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('approved')}
+          style={{
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: statusFilter === 'approved' ? '3px solid #2563eb' : '3px solid transparent',
+            color: statusFilter === 'approved' ? '#2563eb' : '#64748b',
+            fontWeight: statusFilter === 'approved' ? 700 : 500,
+            fontSize: '13px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          Approved ({approvedCount})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('rejected')}
+          style={{
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: statusFilter === 'rejected' ? '3px solid #2563eb' : '3px solid transparent',
+            color: statusFilter === 'rejected' ? '#2563eb' : '#64748b',
+            fontWeight: statusFilter === 'rejected' ? 700 : 500,
+            fontSize: '13px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          Rejected ({rejectedCount})
+        </button>
+      </div>
+
+      {/* Requests List */}
+      <section className="panel" style={{ borderRadius: '12px', padding: '16px' }}>
+        {loading ? (
+          <Loading />
+        ) : filteredRequests.length ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {filteredRequests.map((item) => (
+              <article
+                key={item.id}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  padding: '16px',
+                  borderRadius: '10px',
+                  border: item.status === 'approved' ? '1px solid #bbf7d0' : item.status === 'pending' ? '1px solid #fef08a' : '1px solid #e2e8f0',
+                  background: item.status === 'approved' ? '#f0fdf4' : item.status === 'pending' ? '#fffdf0' : '#fff',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <strong style={{ fontSize: '15px', color: '#0f172a' }}>{item.subject}</strong>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: '#475569' }}>
+                    <Clock3 size={15} style={{ color: '#2563eb' }} />
+                    <span>{item.start_time} – {item.end_time}</span>
+                    {item.room && <span style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>Room: {item.room}</span>}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '12px', color: '#64748b' }}>
+                  <span>
+                    📅 <strong>{new Date(`${item.lecture_date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}</strong>
+                  </span>
+                  {manager && (
+                    <span>
+                      Faculty: <strong>{item.user_name}</strong> ({item.employee_id}) {item.department ? `· ${item.department}` : ''}
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ background: '#fff', border: '1px solid #f1f5f9', borderRadius: '8px', padding: '8px 12px', fontSize: '12.5px', color: '#334155' }}>
+                  <strong>Objective / Reason:</strong> {item.reason}
+                </div>
+
+                {item.status === 'approved' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#166534', fontWeight: 600, marginTop: '2px' }}>
+                    <CheckCircle2 size={14} />
+                    <span>Approved by HOD — Lecture is active on your Timetable and ready for Biometric Face punch-in on this date.</span>
+                  </div>
+                )}
+
+                {item.status === 'rejected' && item.review_remarks && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#b91c1c', marginTop: '2px' }}>
+                    <AlertCircle size={14} />
+                    <span>Review remark: {item.review_remarks}</span>
+                  </div>
+                )}
+
+                {manager && item.status === 'pending' && (
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                    <button className="button button-primary button-compact" disabled={busy} onClick={() => void reviewRequest(item, true)}>
+                      Approve & Schedule
+                    </button>
+                    <button className="button button-secondary button-compact" disabled={busy} onClick={() => void reviewRequest(item, false)}>
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={CalendarPlus}
+            title={manager ? 'No lecture requests' : 'No additional lecture requests'}
+            detail={manager ? 'Faculty lecture requests will appear here for your review.' : 'Requests you submit will appear here with their approval status.'}
+          />
+        )}
       </section>
     </div>
   )
@@ -1637,11 +1917,23 @@ function ReportsPage({ user }: { user: User }) {
 
 function NotificationsPage() {
   const [error, setError] = useState('')
-  const { data: rawItems, error: loadError, reload } = useReloadable(
-    () => fetchJson<Array<{ id: number; title: string; message: string; type: string; is_read: boolean; created_at: string }> | { items: Array<{ id: number; title: string; message: string; type: string; is_read: boolean; created_at: string }> }>('/notifications'),
+  const [busy, setBusy] = useState(false)
+  const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'urgent'>('all')
+
+  const { data: rawData, error: loadError, loading, reload } = useReloadable(
+    () => fetchJson<{ items: Array<{ id: number; title: string; message: string; type: string; is_read: boolean; created_at: string; action_url?: string | null; priority?: string | null }>; unread_count: number; total_count: number }>('/notifications'),
     'notifications',
   )
-  const items = Array.isArray(rawItems) ? rawItems : (rawItems?.items || [])
+
+  const items = Array.isArray(rawData) ? rawData : (rawData?.items || [])
+  const unreadCount = rawData && !Array.isArray(rawData) ? rawData.unread_count : items.filter((i) => !i.is_read).length
+
+  const filteredItems = items.filter((item) => {
+    if (activeFilter === 'unread') return !item.is_read
+    if (activeFilter === 'urgent') return item.type === 'urgent' || item.priority === 'high' || item.priority === 'critical'
+    return true
+  })
+
   async function markRead(id: number) {
     setError('')
     try {
@@ -1651,7 +1943,245 @@ function NotificationsPage() {
       setError(errorMessage(requestError))
     }
   }
-  return <div className="page-content"><PageHeading eyebrow="UPDATES" title="Notifications" description="Important attendance and leave updates from your college." />{(error || loadError) && <ErrorBanner message={error || loadError} />}<section className="panel">{items?.length ? <div className="notification-list">{items.map((item) => <article className={`notification-item ${item.is_read ? '' : 'notification-unread'}`} key={item.id}><div className="notification-mark"><Bell size={17} /></div><div className="notification-copy"><strong>{item.title}</strong><p>{item.message}</p><span>{new Date(item.created_at).toLocaleString()}</span></div>{!item.is_read && <button className="button button-link button-compact" onClick={() => void markRead(item.id)}>Mark read</button>}</article>)}</div> : <EmptyState icon={Bell} title="You’re all caught up" detail="New notifications will appear here." />}</section></div>
+
+  async function markAllRead() {
+    setBusy(true)
+    setError('')
+    try {
+      await api.post('/notifications/read-all')
+      await reload()
+    } catch (requestError) {
+      setError(errorMessage(requestError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteNotification(id: number) {
+    setError('')
+    try {
+      await api.delete(`/notifications/${id}`)
+      await reload()
+    } catch (requestError) {
+      setError(errorMessage(requestError))
+    }
+  }
+
+  function formatTime(iso: string) {
+    try {
+      const d = new Date(iso)
+      const now = new Date()
+      const diffMs = now.getTime() - d.getTime()
+      const diffMins = Math.floor(diffMs / 60000)
+      if (diffMins < 1) return 'Just now'
+      if (diffMins < 60) return `${diffMins}m ago`
+      const diffHours = Math.floor(diffMins / 60)
+      if (diffHours < 24) return `${diffHours}h ago`
+      return d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    } catch {
+      return iso
+    }
+  }
+
+  function getNotificationIcon(type: string, isRead: boolean) {
+    if (type === 'success') return <CheckCircle2 size={18} style={{ color: '#16a34a' }} />
+    if (type === 'warning' || type === 'urgent') return <AlertTriangle size={18} style={{ color: '#d97706' }} />
+    if (type === 'error') return <AlertCircle size={18} style={{ color: '#dc2626' }} />
+    return <Bell size={18} style={{ color: isRead ? '#94a3b8' : '#2563eb' }} />
+  }
+
+  return (
+    <div className="page-content">
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '16px' }}>
+        <div>
+          <PageHeading
+            eyebrow="UPDATES & ANNOUNCEMENTS"
+            title="Notifications"
+            description="Timely updates regarding your lecture approvals, attendance logs, and college announcements."
+          />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => void reload()}
+            disabled={loading}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}
+          >
+            <RefreshCw size={14} className={loading ? 'admin-spin' : ''} />
+            <span>Refresh</span>
+          </button>
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => void markAllRead()}
+              disabled={busy}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}
+            >
+              <Check size={14} />
+              <span>Mark all as read</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {(error || loadError) && <ErrorBanner message={error || loadError} />}
+
+      {/* Filter Tabs & Unread Pill */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #e2e8f0', marginBottom: '16px' }}>
+        <button
+          type="button"
+          onClick={() => setActiveFilter('all')}
+          style={{
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: activeFilter === 'all' ? '3px solid #2563eb' : '3px solid transparent',
+            color: activeFilter === 'all' ? '#2563eb' : '#64748b',
+            fontWeight: activeFilter === 'all' ? 700 : 500,
+            fontSize: '13.5px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          All ({items.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveFilter('unread')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: activeFilter === 'unread' ? '3px solid #2563eb' : '3px solid transparent',
+            color: activeFilter === 'unread' ? '#2563eb' : '#64748b',
+            fontWeight: activeFilter === 'unread' ? 700 : 500,
+            fontSize: '13.5px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          <span>Unread</span>
+          {unreadCount > 0 && (
+            <span style={{ background: '#ef4444', color: '#fff', fontSize: '11px', fontWeight: 700, padding: '1px 6px', borderRadius: '10px' }}>
+              {unreadCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveFilter('urgent')}
+          style={{
+            padding: '9px 16px',
+            background: 'none',
+            border: 'none',
+            borderBottom: activeFilter === 'urgent' ? '3px solid #2563eb' : '3px solid transparent',
+            color: activeFilter === 'urgent' ? '#2563eb' : '#64748b',
+            fontWeight: activeFilter === 'urgent' ? 700 : 500,
+            fontSize: '13.5px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+          }}
+        >
+          Urgent / High Priority
+        </button>
+      </div>
+
+      <section className="panel" style={{ padding: '8px', borderRadius: '12px' }}>
+        {loading ? (
+          <Loading />
+        ) : filteredItems.length ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {filteredItems.map((item) => (
+              <article
+                key={item.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: '14px',
+                  padding: '14px 16px',
+                  borderRadius: '10px',
+                  border: item.is_read ? '1px solid #e2e8f0' : '1px solid #bae6fd',
+                  background: item.is_read ? '#fff' : '#f0f9ff',
+                  transition: 'background 0.2s',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', flex: 1 }}>
+                  <div
+                    style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      background: item.is_read ? '#f1f5f9' : '#e0f2fe',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {getNotificationIcon(item.type, item.is_read)}
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '14px', color: '#0f172a' }}>{item.title}</strong>
+                      {!item.is_read && (
+                        <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', background: '#3b82f6', color: '#fff', padding: '1px 6px', borderRadius: '4px' }}>
+                          New
+                        </span>
+                      )}
+                      <span style={{ fontSize: '11px', color: '#94a3b8', marginLeft: 'auto' }}>
+                        {formatTime(item.created_at)}
+                      </span>
+                    </div>
+                    <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#334155', lineHeight: 1.45 }}>
+                      {item.message}
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                  {!item.is_read && (
+                    <button
+                      type="button"
+                      className="button button-ghost button-compact"
+                      onClick={() => void markRead(item.id)}
+                      title="Mark as read"
+                      style={{ fontSize: '12px', padding: '4px 8px' }}
+                    >
+                      <Check size={14} />
+                      <span>Read</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="button button-ghost button-compact"
+                    onClick={() => void deleteNotification(item.id)}
+                    title="Delete notification"
+                    style={{ color: '#94a3b8', padding: '4px 6px' }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={Bell}
+            title={activeFilter === 'unread' ? "You're all caught up" : 'No notifications'}
+            detail={activeFilter === 'unread' ? 'All notifications have been read.' : 'Important updates and lecture notices will appear here.'}
+          />
+        )}
+      </section>
+    </div>
+  )
 }
 
 type DirectoryEntry = {
@@ -1706,22 +2236,150 @@ function DirectoryPage() {
 }
 
 function ProfilePage({ user }: { user: User }) {
+  const [activeTab, setActiveTab] = useState<'personal' | 'bank_pan' | 'security'>('personal')
+  const [profileData, setProfileData] = useState<any>(null)
+  const [loadingProfile, setLoadingProfile] = useState(true)
+
+  // Personal & Academic State
+  const [phone, setPhone] = useState('')
+  const [gender, setGender] = useState('')
+  const [address, setAddress] = useState('')
+  const [qualification, setQualification] = useState('')
+  const [specialization, setSpecialization] = useState('')
+  const [experienceYears, setExperienceYears] = useState<number | ''>('')
+
+  // Bank & Tax State
+  const [panNumber, setPanNumber] = useState('')
+  const [bankName, setBankName] = useState('')
+  const [bankAccountNo, setBankAccountNo] = useState('')
+  const [confirmAccountNo, setConfirmAccountNo] = useState('')
+  const [bankIfsc, setBankIfsc] = useState('')
+  const [bankBranch, setBankBranch] = useState('')
+  const [upiId, setUpiId] = useState('')
+
+  // Password State
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+
+  // Status & Feedback
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const { data: colleagues } = useReloadable(
-    () => fetchJson<DirectoryEntry[]>('/directory'),
-    `profile-directory:${user.id}`,
-  )
-  const department = colleagues?.find((person) => person.id === user.id)?.department
+
+  // Load profile data
+  const loadProfile = async () => {
+    setLoadingProfile(true)
+    try {
+      const data = await fetchJson<any>('/user/profile')
+      setProfileData(data)
+      setPhone(data.phone || '')
+      setGender(data.gender || '')
+      setAddress(data.address || '')
+      setQualification(data.qualification || '')
+      setSpecialization(data.specialization || '')
+      setExperienceYears(data.experience_years !== null && data.experience_years !== undefined ? data.experience_years : '')
+      setPanNumber(data.pan_number || '')
+      setBankName(data.bank_name || '')
+      setBankAccountNo(data.bank_account_no || '')
+      setConfirmAccountNo(data.bank_account_no || '')
+      setBankIfsc(data.bank_ifsc || '')
+      setBankBranch(data.bank_branch || '')
+      setUpiId(data.upi_id || '')
+    } catch (err) {
+      console.error('Failed to load full profile, fallback to user', err)
+      setPhone(user.phone || '')
+      setGender(user.gender || '')
+      setAddress(user.address || '')
+      setQualification(user.qualification || '')
+      setSpecialization(user.specialization || '')
+      setPanNumber(user.pan_number || '')
+      setBankName(user.bank_name || '')
+      setBankAccountNo(user.bank_account_no || '')
+      setConfirmAccountNo(user.bank_account_no || '')
+      setBankIfsc(user.bank_ifsc || '')
+      setBankBranch(user.bank_branch || '')
+      setUpiId(user.upi_id || '')
+    } finally {
+      setLoadingProfile(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadProfile()
+  }, [user.id])
+
+  async function handleSavePersonal(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await api.put('/user/profile', {
+        phone: phone || null,
+        gender: gender || null,
+        address: address || null,
+        qualification: qualification || null,
+        specialization: specialization || null,
+        experience_years: experienceYears !== '' ? Number(experienceYears) : null,
+      })
+      setMessage('Personal and academic details saved successfully.')
+      void loadProfile()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSaveBankDetails(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+
+    // Basic PAN validation
+    if (panNumber.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/i.test(panNumber.trim())) {
+      setError('Invalid PAN Card format. Expected 10 alphanumeric characters (e.g. ABCDE1234F).')
+      setBusy(false)
+      return
+    }
+
+    // Account number match
+    if (confirmAccountNo && bankAccountNo !== confirmAccountNo) {
+      setError('Bank account numbers do not match. Please re-enter carefully.')
+      setBusy(false)
+      return
+    }
+
+    try {
+      await api.put('/user/profile', {
+        pan_number: panNumber.trim().toUpperCase() || null,
+        bank_name: bankName.trim() || null,
+        bank_account_no: bankAccountNo.trim() || null,
+        bank_ifsc: bankIfsc.trim().toUpperCase() || null,
+        bank_branch: bankBranch.trim() || null,
+        upi_id: upiId.trim() || null,
+      })
+      setMessage('Bank and PAN remuneration details updated. Accounts team can now verify your payout details.')
+      void loadProfile()
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function changePassword(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
     setError('')
     setMessage('')
+    if (newPassword !== confirmPassword) {
+      setError('New passwords do not match.')
+      setBusy(false)
+      return
+    }
     try {
       await api.post('/auth/password/change', {
         current_password: currentPassword,
@@ -1739,279 +2397,678 @@ function ProfilePage({ user }: { user: User }) {
     }
   }
 
+  const deptName = profileData?.department_name || (user as any).department || 'Computer Engineering'
+  const collegeName = profileData?.college_name || user.college_name || 'AttendEase College Campus'
+
   return (
     <div className="page-content">
-      <PageHeading eyebrow="ACCOUNT" title="Profile & settings" description="Review your account details and secure your sign-in." />
+      <PageHeading
+        eyebrow="ACCOUNT & SETTINGS"
+        title="My Profile"
+        description="Manage your faculty credentials, bank disbursement accounts, and security settings."
+      />
+
       {error && <ErrorBanner message={error} />}
       {message && <div className="notice notice-success"><Check size={17} />{message}</div>}
-      <section className="panel profile-summary-panel">
-        <div className="profile-summary-avatar">{user.full_name.slice(0, 1)}</div>
-        <div className="profile-summary-info"><h2>{user.full_name}</h2><p>{user.designation || statusLabel(user.role)} · {user.employee_id}</p><StatusBadge status={user.face_enrollment_status} /></div>
-      </section>
-      <section className="panel">
-        <div className="panel-heading"><div><h3><UserRound size={17} /> Personal details</h3><p className="muted">Your registered college account</p></div></div>
-        <div className="profile-details-grid">
-          <div><span>Email address</span><strong>{user.email}</strong></div>
-          <div><span>Employee ID</span><strong>{user.employee_id}</strong></div>
-          <div><span>Department</span><strong>{department || 'Not assigned'}</strong></div>
-          <div><span>Role</span><strong>{statusLabel(user.role)}</strong></div>
-        </div>
-      </section>
-      <section className="panel">
-        <div className="panel-heading"><div><h3><KeyRound size={17} /> Change password</h3><p className="muted">You will need to sign in again after changing your password.</p></div></div>
-        <form className="form-grid" onSubmit={(event) => void changePassword(event)}>
-          <label>Current password<input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></label>
-          <label>New password<input type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /><span className="table-subtext">Use at least 12 characters.</span></label>
-          <div className="full-field"><button className="button button-primary" disabled={busy}>{busy ? 'Updating…' : 'Update password'} <ChevronRight size={15} /></button></div>
-        </form>
-      </section>
+
+      {loadingProfile ? (
+        <Loading />
+      ) : (
+        <>
+          {/* Hero Profile Summary Card */}
+          <section className="panel" style={{ padding: '20px', borderRadius: '14px', background: 'linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%)', border: '1px solid #cbd5e1', marginBottom: '20px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '20px' }}>
+              <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '26px', fontWeight: 800, boxShadow: '0 4px 10px rgba(37,99,235,0.25)' }}>
+                {user.full_name.slice(0, 1).toUpperCase()}
+              </div>
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+                  <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800, color: '#0f172a' }}>{user.full_name}</h2>
+                  <span style={{ fontSize: '12px', fontWeight: 700, padding: '3px 10px', borderRadius: '12px', background: '#e0f2fe', color: '#0369a1' }}>
+                    {user.employee_id}
+                  </span>
+                  <StatusBadge status={user.face_enrollment_status} />
+                </div>
+                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#475569', fontWeight: 500 }}>
+                  {user.designation || 'Visiting Faculty'} · {deptName} · {collegeName}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <span style={{ fontSize: '12px', color: '#64748b', background: '#fff', border: '1px solid #e2e8f0', padding: '6px 12px', borderRadius: '8px', fontWeight: 600 }}>
+                  Role: {statusLabel(user.role)}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* Navigation Tabs */}
+          <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0', marginBottom: '20px', overflowX: 'auto' }}>
+            <button
+              type="button"
+              onClick={() => setActiveTab('personal')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 18px',
+                background: 'none',
+                border: 'none',
+                borderBottom: activeTab === 'personal' ? '3px solid #2563eb' : '3px solid transparent',
+                color: activeTab === 'personal' ? '#2563eb' : '#64748b',
+                fontWeight: activeTab === 'personal' ? 700 : 500,
+                fontSize: '14px',
+                cursor: 'pointer',
+                marginBottom: '-2px',
+              }}
+            >
+              <UserRound size={17} />
+              <span>Personal & Academic</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('bank_pan')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 18px',
+                background: 'none',
+                border: 'none',
+                borderBottom: activeTab === 'bank_pan' ? '3px solid #2563eb' : '3px solid transparent',
+                color: activeTab === 'bank_pan' ? '#2563eb' : '#64748b',
+                fontWeight: activeTab === 'bank_pan' ? 700 : 500,
+                fontSize: '14px',
+                cursor: 'pointer',
+                marginBottom: '-2px',
+              }}
+            >
+              <Landmark size={17} />
+              <span>Bank & PAN Details</span>
+              <span style={{ fontSize: '11px', background: '#dcfce7', color: '#15803d', padding: '1px 6px', borderRadius: '6px', fontWeight: 700 }}>
+                Payouts & TDS
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('security')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 18px',
+                background: 'none',
+                border: 'none',
+                borderBottom: activeTab === 'security' ? '3px solid #2563eb' : '3px solid transparent',
+                color: activeTab === 'security' ? '#2563eb' : '#64748b',
+                fontWeight: activeTab === 'security' ? 700 : 500,
+                fontSize: '14px',
+                cursor: 'pointer',
+                marginBottom: '-2px',
+              }}
+            >
+              <KeyRound size={17} />
+              <span>Security & Password</span>
+            </button>
+          </div>
+
+          {/* TAB 1: PERSONAL & ACADEMIC */}
+          {activeTab === 'personal' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <section className="panel">
+                <div className="panel-heading">
+                  <div>
+                    <h3>Official College Record</h3>
+                    <p className="muted">Assigned administrative identifiers managed by the registrar.</p>
+                  </div>
+                </div>
+                <div className="profile-details-grid">
+                  <div><span>Full Name</span><strong>{user.full_name}</strong></div>
+                  <div><span>Employee ID</span><strong>{user.employee_id}</strong></div>
+                  <div><span>Official Email</span><strong>{user.email}</strong></div>
+                  <div><span>Department</span><strong>{deptName}</strong></div>
+                  <div><span>Designation</span><strong>{user.designation || 'Visiting Faculty'}</strong></div>
+                  <div><span>Institutional Scope</span><strong>{collegeName}</strong></div>
+                </div>
+              </section>
+
+              <section className="panel">
+                <div className="panel-heading">
+                  <div>
+                    <h3>Academic & Contact Information</h3>
+                    <p className="muted">Keep your qualifications, contact number, and academic background up-to-date.</p>
+                  </div>
+                </div>
+                <form className="form-grid" onSubmit={(e) => void handleSavePersonal(e)}>
+                  <label>
+                    Contact Phone Number
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98765 43210"
+                    />
+                  </label>
+
+                  <label>
+                    Gender
+                    <select value={gender} onChange={(e) => setGender(e.target.value)}>
+                      <option value="">Select gender</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Highest Qualification
+                    <input
+                      value={qualification}
+                      onChange={(e) => setQualification(e.target.value)}
+                      placeholder="e.g. M.Tech in Computer Engineering, Ph.D."
+                    />
+                  </label>
+
+                  <label>
+                    Area of Specialization
+                    <input
+                      value={specialization}
+                      onChange={(e) => setSpecialization(e.target.value)}
+                      placeholder="e.g. Artificial Intelligence, Cloud Computing"
+                    />
+                  </label>
+
+                  <label>
+                    Teaching Experience (Years)
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={experienceYears}
+                      onChange={(e) => setExperienceYears(e.target.value === '' ? '' : Number(e.target.value))}
+                      placeholder="e.g. 5.5"
+                    />
+                  </label>
+
+                  <label className="full-field">
+                    Residential Address
+                    <textarea
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      rows={2}
+                      placeholder="Permanent / Correspondence address for official correspondence"
+                    />
+                  </label>
+
+                  {profileData?.assigned_subjects && profileData.assigned_subjects.length > 0 && (
+                    <div className="full-field" style={{ marginTop: '6px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '6px' }}>
+                        Assigned Teaching Subjects
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {profileData.assigned_subjects.map((sub: any) => (
+                          <span
+                            key={sub.id}
+                            style={{
+                              background: '#f1f5f9',
+                              border: '1px solid #cbd5e1',
+                              borderRadius: '8px',
+                              padding: '5px 12px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: '#1e293b',
+                            }}
+                          >
+                            {sub.subject_name} ({sub.subject_code})
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="full-field" style={{ marginTop: '10px' }}>
+                    <button className="button button-primary" type="submit" disabled={busy}>
+                      {busy ? 'Saving...' : 'Save Academic & Contact Details'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
+
+          {/* TAB 2: BANK & PAN (ACCOUNTS & REMUNERATION) */}
+          {activeTab === 'bank_pan' && (
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h3><Landmark size={18} style={{ color: '#0284c7' }} /> Remuneration & Bank Payout Details</h3>
+                  <p className="muted">Direct deposit details required by the college accounts department for per-lecture honorarium disbursements.</p>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#f0f9ff',
+                  border: '1px solid #bae6fd',
+                  borderRadius: '10px',
+                  padding: '14px 16px',
+                  marginBottom: '20px',
+                  fontSize: '12.5px',
+                  color: '#0369a1',
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong>Indian College Payout & TDS Compliance (Section 194J):</strong>
+                <p style={{ margin: '4px 0 0' }}>
+                  Visiting faculty remuneration is processed via direct NEFT/RTGS bank transfer. Your 10-digit PAN number is mandatory for TDS deduction and issuing Form 16A certificates at the end of the financial year.
+                </p>
+              </div>
+
+              <form className="form-grid" onSubmit={(e) => void handleSaveBankDetails(e)}>
+                <label>
+                  PAN Card Number (Mandatory)
+                  <input
+                    value={panNumber}
+                    onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                    placeholder="e.g. ABCDE1234F"
+                    maxLength={10}
+                    required
+                    style={{ textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}
+                  />
+                  <span className="table-subtext">10 characters alphanumeric PAN</span>
+                </label>
+
+                <label>
+                  Bank Name
+                  <input
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    placeholder="e.g. State Bank of India, HDFC Bank"
+                    required
+                  />
+                </label>
+
+                <label>
+                  Bank Account Number
+                  <input
+                    type="password"
+                    value={bankAccountNo}
+                    onChange={(e) => setBankAccountNo(e.target.value)}
+                    placeholder="Account number"
+                    required
+                  />
+                </label>
+
+                <label>
+                  Confirm Account Number
+                  <input
+                    type="text"
+                    value={confirmAccountNo}
+                    onChange={(e) => setConfirmAccountNo(e.target.value)}
+                    placeholder="Re-enter account number"
+                    required
+                  />
+                </label>
+
+                <label>
+                  IFSC Code
+                  <input
+                    value={bankIfsc}
+                    onChange={(e) => setBankIfsc(e.target.value.toUpperCase())}
+                    placeholder="e.g. SBIN0001234"
+                    maxLength={11}
+                    required
+                    style={{ textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600 }}
+                  />
+                  <span className="table-subtext">11 characters branch IFSC code</span>
+                </label>
+
+                <label>
+                  Branch Name / City
+                  <input
+                    value={bankBranch}
+                    onChange={(e) => setBankBranch(e.target.value)}
+                    placeholder="e.g. University Campus Branch"
+                  />
+                </label>
+
+                <label className="full-field">
+                  UPI ID / VPA (Optional)
+                  <input
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="e.g. username@okhdfcbank"
+                  />
+                  <span className="table-subtext">Optional fast payout handle</span>
+                </label>
+
+                <div className="full-field" style={{ marginTop: '12px' }}>
+                  <button className="button button-primary" type="submit" disabled={busy}>
+                    {busy ? 'Saving...' : 'Save Bank & PAN Details'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
+          {/* TAB 3: PASSWORD & SECURITY */}
+          {activeTab === 'security' && (
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h3><KeyRound size={17} /> Change Account Password</h3>
+                  <p className="muted">You will need to sign in again after changing your password.</p>
+                </div>
+              </div>
+              <form className="form-grid" onSubmit={(event) => void changePassword(event)}>
+                <label>
+                  Current password
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                    required
+                  />
+                </label>
+
+                <label>
+                  New password
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    required
+                  />
+                  <span className="table-subtext">Use at least 8 characters with numbers and symbols.</span>
+                </label>
+
+                <label className="full-field">
+                  Confirm new password
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    required
+                  />
+                </label>
+
+                <div className="full-field">
+                  <button className="button button-primary" disabled={busy}>
+                    {busy ? 'Updating…' : 'Update password'} <ChevronRight size={15} />
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+        </>
+      )}
     </div>
   )
 }
 
 const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-function TimetablePage({ user }: { user: User }) {
-  const manager = isManager(user.role)
-  const [teacherId, setTeacherId] = useState('')
-  const [subject, setSubject] = useState('')
-  const [courseName, setCourseName] = useState('')
-  const [dayOfWeek, setDayOfWeek] = useState('0')
-  const [startTime, setStartTime] = useState('')
-  const [endTime, setEndTime] = useState('')
-  const [room, setRoom] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (key: string) => void }) {
+  const [weekOffset, setWeekOffset] = useState<number>(0)
   const [selectedDay, setSelectedDay] = useState<number>(() => {
     const wd = (new Date().getDay() + 6) % 7
     return wd < 6 ? wd : 0
   })
-  const { data: lectures, error: loadError, loading, reload } = useReloadable(
-    () => fetchJson<WeeklyLecture[]>(manager ? '/admin/timetable' : '/timetable/mine'),
-    `timetable:${user.id}:${manager}`,
-  )
-  const { data: directory } = useReloadable(
-    () => manager ? fetchJson<DirectoryEntry[]>('/directory') : Promise.resolve([]),
-    `timetable-people:${manager}`,
-  )
-  const teachers = (directory || []).filter((person) => person.role === 'faculty' || person.role === 'staff')
 
-  async function addLecture(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await api.post('/admin/timetable', {
-        user_id: Number(teacherId),
-        subject,
-        course_name: courseName || null,
-        day_of_week: Number(dayOfWeek),
-        start_time: startTime,
-        end_time: endTime,
-        room: room || null,
-      })
-      setSubject('')
-      setCourseName('')
-      setStartTime('')
-      setEndTime('')
-      setRoom('')
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
+  const { data: lectures, error: loadError, loading } = useReloadable(
+    () => fetchJson<WeeklyLecture[]>('/timetable/mine'),
+    `timetable:${user.id}`,
+  )
 
-  async function removeLecture(id: number) {
-    setBusy(true)
-    setError('')
-    try {
-      await api.delete(`/admin/timetable/${id}`)
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
+  // Calculate Dates for the Active Week (Monday - Saturday)
+  const now = new Date()
+  const currentWeekday = (now.getDay() + 6) % 7 // Monday = 0, ..., Sunday = 6
+  const baseMonday = new Date(now)
+  baseMonday.setDate(now.getDate() - currentWeekday + weekOffset * 7)
+
+  const rawList: any = lectures
+  const lectureList: WeeklyLecture[] = Array.isArray(rawList) ? rawList : rawList?.items || []
+
+  const days = weekdayNames.slice(0, 6).map((day, dayIndex) => {
+    const dDate = new Date(baseMonday)
+    dDate.setDate(baseMonday.getDate() + dayIndex)
+    const isoDate = `${dDate.getFullYear()}-${String(dDate.getMonth() + 1).padStart(2, '0')}-${String(dDate.getDate()).padStart(2, '0')}`
+    const formattedDate = dDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    const isToday = isoDate === localDate()
+
+    // Match lectures specifically scheduled for this calendar date, or fallback to weekday if recurring
+    const dayLectures = lectureList.filter((lecture: any) => {
+      if (lecture.lecture_date) {
+        return lecture.lecture_date === isoDate
+      }
+      return weekOffset === 0 && lecture.day_of_week === dayIndex
+    })
+
+    return { day, dayIndex, isoDate, dDate, dayLectures, formattedDate, isToday }
+  })
+
+  const currentSelected = days.find((d) => d.dayIndex === selectedDay) || days[0]
+  const weekStartStr = days[0].formattedDate
+  const weekEndStr = `${days[5].formattedDate}, ${days[5].dDate.getFullYear()}`
+  const totalWeekLectures = days.reduce((sum, d) => sum + d.dayLectures.length, 0)
 
   return (
     <div className="page-content">
-      <PageHeading eyebrow={manager ? 'TIMETABLE SETUP' : 'YOUR WEEK'} title={manager ? 'Manage timetable' : 'My timetable'} description={manager ? 'Set recurring weekly lectures for faculty and staff.' : 'Your recurring weekly lecture schedule.'} />
-      {(error || loadError) && <ErrorBanner message={error || loadError} />}
-      {manager && <section className="panel">
-        <div className="panel-heading"><div><h3>Add a weekly lecture</h3><p className="muted">The selected teacher will see this entry on their dashboard.</p></div><CalendarPlus size={19} className="panel-icon" /></div>
-        <form className="form-grid" onSubmit={(event) => void addLecture(event)}>
-          <label>Faculty or staff<select value={teacherId} onChange={(event) => setTeacherId(event.target.value)} required><option value="" disabled>Select person</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name} · {teacher.department || 'No department'}</option>)}</select></label>
-          <label>Subject<input value={subject} onChange={(event) => setSubject(event.target.value)} required maxLength={200} /></label>
-          <label>Course / class<input value={courseName} onChange={(event) => setCourseName(event.target.value)} maxLength={200} /></label>
-          <label>Day<select value={dayOfWeek} onChange={(event) => setDayOfWeek(event.target.value)}>{weekdayNames.map((day, index) => <option key={day} value={index}>{day}</option>)}</select></label>
-          <label>Start time<input type="time" value={startTime} onChange={(event) => setStartTime(event.target.value)} required /></label>
-          <label>End time<input type="time" value={endTime} onChange={(event) => setEndTime(event.target.value)} required /></label>
-          <label>Room<input value={room} onChange={(event) => setRoom(event.target.value)} maxLength={100} /></label>
-          <div className="full-field"><button className="button button-primary" disabled={busy || teachers.length === 0}>{busy ? 'Saving…' : 'Add to timetable'} <ChevronRight size={15} /></button></div>
-        </form>
-      </section>}
-      {!manager && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px' }}>
-            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Total Weekly Lectures</span>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#1e3a8a', marginTop: '2px' }}>
-              {Array.isArray(lectures) ? lectures.length : (lectures as any)?.items?.length || 0}
-            </div>
-            <span style={{ fontSize: '10.5px', color: '#64748b' }}>Mon – Sat recurring load</span>
-          </div>
-
-          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px' }}>
-            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Active Teaching Days</span>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#15803d', marginTop: '2px' }}>
-              {new Set((Array.isArray(lectures) ? lectures : []).map((l: any) => l.day_of_week)).size} days
-            </div>
-            <span style={{ fontSize: '10.5px', color: '#64748b' }}>Scheduled this semester</span>
-          </div>
-
-          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '14px' }}>
-            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Designation</span>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: '#1e293b', marginTop: '4px' }}>
-              {user.designation || 'Visiting Faculty'}
-            </div>
-            <span style={{ fontSize: '10.5px', color: '#64748b' }}>{user.college_name || 'AttendEase Campus'}</span>
-          </div>
+      {/* Page Title */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
+        <div>
+          <PageHeading
+            eyebrow="FACULTY ACADEMIC SCHEDULE"
+            title="My Timetable"
+            description="View your assigned timetable and scheduled sessions date-by-date."
+          />
         </div>
-      )}
+      </div>
 
-      {loading ? <Loading /> : (() => {
-        const now = new Date()
-        const currentWeekday = (now.getDay() + 6) % 7 // Monday = 0, ..., Sunday = 6
-        const mondayDate = new Date(now)
-        mondayDate.setDate(now.getDate() - currentWeekday)
+      {loadError && <ErrorBanner message={loadError} />}
 
-        const rawList: any = lectures
-        const lectureList: WeeklyLecture[] = Array.isArray(rawList) ? rawList : rawList?.items || []
+      {/* Info Guidance Banner */}
+      <div
+        style={{
+          background: '#f8fafc',
+          border: '1px solid #e2e8f0',
+          borderRadius: '10px',
+          padding: '12px 16px',
+          marginBottom: '16px',
+          fontSize: '13px',
+          color: '#334155',
+          lineHeight: 1.5,
+        }}
+      >
+        <strong>📅 Official Schedule:</strong> Below is your lecture schedule assigned by college administration. All lectures are scheduled for exact dates and will automatically appear on your <strong>Attendance Tracker</strong> for check-in.
+      </div>
 
-        const days = weekdayNames.slice(0, 6).map((day, dayIndex) => {
-          const dayLectures = lectureList.filter((lecture) => lecture.day_of_week === dayIndex)
-          const dDate = new Date(mondayDate)
-          dDate.setDate(mondayDate.getDate() + dayIndex)
-          const formattedDate = dDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-          const isToday = dayIndex === currentWeekday
-          return { day, dayIndex, dayLectures, formattedDate, isToday }
-        })
+      {/* Week Navigator Bar */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+          background: '#fff',
+          border: '1px solid #e2e8f0',
+          borderRadius: '12px',
+          padding: '10px 16px',
+          marginBottom: '16px',
+        }}
+      >
+        <button
+          type="button"
+          className="button button-ghost"
+          onClick={() => setWeekOffset(weekOffset - 1)}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}
+        >
+          <ChevronLeft size={16} />
+          <span>Previous Week</span>
+        </button>
 
-        const currentSelected = days.find((d) => d.dayIndex === selectedDay) || days[0]
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
+            📅 {weekStartStr} – {weekEndStr}
+          </span>
+          {weekOffset !== 0 ? (
+            <button
+              type="button"
+              className="button button-secondary button-compact"
+              onClick={() => setWeekOffset(0)}
+              style={{ fontSize: '11px', padding: '3px 8px' }}
+            >
+              Current Week
+            </button>
+          ) : (
+            <span style={{ fontSize: '11px', fontWeight: 700, background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '8px' }}>
+              CURRENT WEEK
+            </span>
+          )}
+        </div>
 
-        return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {/* Day-Wise Selector Pills (Mon - Sat) */}
-            <div className="spacious-day-pills-bar">
-              {days.map((d) => (
-                <button
-                  key={d.dayIndex}
-                  type="button"
-                  className={`spacious-day-pill ${selectedDay === d.dayIndex ? 'active' : ''}`}
-                  onClick={() => setSelectedDay(d.dayIndex)}
-                >
-                  {d.isToday && <span className="spacious-day-pill-today-dot" title="Today" />}
-                  <span>{d.day.slice(0, 3)} {d.formattedDate.replace(/^[A-Za-z]+\s*/, '')}</span>
-                  <span className="spacious-day-pill-count">{d.dayLectures.length}</span>
-                </button>
+        <button
+          type="button"
+          className="button button-ghost"
+          onClick={() => setWeekOffset(weekOffset + 1)}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}
+        >
+          <span>Next Week</span>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+
+      {/* Quick Summary Strip */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
+          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Week Total Lectures</span>
+          <div style={{ fontSize: '20px', fontWeight: 800, color: '#1e3a8a', marginTop: '2px' }}>
+            {totalWeekLectures} lectures
+          </div>
+          <span style={{ fontSize: '10.5px', color: '#64748b' }}>For {weekStartStr} – {weekEndStr}</span>
+        </div>
+
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
+          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Active Teaching Days</span>
+          <div style={{ fontSize: '20px', fontWeight: 800, color: '#15803d', marginTop: '2px' }}>
+            {days.filter((d) => d.dayLectures.length > 0).length} of 6 days
+          </div>
+          <span style={{ fontSize: '10.5px', color: '#64748b' }}>Days with assigned classes</span>
+        </div>
+
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
+          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Faculty Profile</span>
+          <div style={{ fontSize: '15px', fontWeight: 800, color: '#1e293b', marginTop: '4px' }}>
+            {user.full_name}
+          </div>
+          <span style={{ fontSize: '10.5px', color: '#64748b' }}>{user.designation || 'Visiting Faculty'} · {user.employee_id}</span>
+        </div>
+      </div>
+
+      {/* Date-Wise Pills Selector (Mon - Sat) */}
+      <div className="spacious-day-pills-bar" style={{ marginBottom: '14px' }}>
+        {days.map((d) => (
+          <button
+            key={d.dayIndex}
+            type="button"
+            className={`spacious-day-pill ${selectedDay === d.dayIndex ? 'active' : ''}`}
+            onClick={() => setSelectedDay(d.dayIndex)}
+          >
+            {d.isToday && <span className="spacious-day-pill-today-dot" title="Today" />}
+            <span>{d.day.slice(0, 3)} {d.formattedDate.replace(/^[A-Za-z]+\s*/, '')}</span>
+            <span className="spacious-day-pill-count">{d.dayLectures.length}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Selected Day's Schedule Section */}
+      {currentSelected && (
+        <section className="spacious-day-section" style={{ marginTop: '4px' }}>
+          <div className="spacious-day-header" style={currentSelected.isToday ? { borderLeft: '3px solid #2563eb', background: '#eff6ff' } : {}}>
+            <div className="spacious-day-header-left">
+              <CalendarDays size={16} style={{ color: currentSelected.isToday ? '#2563eb' : '#64748b' }} />
+              <span className="spacious-day-header-title">{currentSelected.day}</span>
+              <span className="spacious-day-header-date">{currentSelected.formattedDate} ({currentSelected.isoDate})</span>
+              {currentSelected.isToday && <span className="spacious-day-today-tag">TODAY</span>}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span className="spacious-day-lec-count">
+                {currentSelected.dayLectures.length} lecture{currentSelected.dayLectures.length === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+
+          {loading ? (
+            <Loading />
+          ) : currentSelected.dayLectures.length ? (
+            <div className="spacious-timetable-container" style={{ marginTop: '8px' }}>
+              {currentSelected.dayLectures.map((lecture) => (
+                <article className={`spacious-lec-card status-${lecture.status || 'scheduled'}`} key={lecture.id}>
+                  {/* Time & Duration */}
+                  <div className="spacious-lec-time-col">
+                    <div className="spacious-lec-time">
+                      <Clock3 size={15} className="spacious-lec-time-icon" />
+                      <span>{lecture.start_time} – {lecture.end_time}</span>
+                    </div>
+                    <div className="spacious-lec-duration-pill">
+                      <span>⏱ {lecture.estimated_duration || '1 hr'}</span>
+                    </div>
+                  </div>
+
+                  {/* Subject & Info */}
+                  <div className="spacious-lec-main-col">
+                    <div className="spacious-lec-title-row">
+                      <h4 className="spacious-lec-subject">{lecture.subject}</h4>
+                      {lecture.lecture_date && (
+                        <span style={{ fontSize: '11px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '6px', fontWeight: 600 }}>
+                          📅 {lecture.lecture_date}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="spacious-lec-tags-row">
+                      <span className="spacious-lec-tag">
+                        <BookOpen size={13} style={{ color: '#2563eb' }} />
+                        <strong>{lecture.course_name || 'BCA'}</strong> {lecture.semester ? `(Sem ${lecture.semester})` : ''}
+                      </span>
+
+                      <span className="spacious-lec-tag">
+                        <MapPin size={13} style={{ color: '#0d9488' }} />
+                        <span>Room {lecture.room || 'LH-101'}</span>
+                      </span>
+
+                      {lecture.department && (
+                        <span className="spacious-lec-tag">
+                          <span>{lecture.department}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Status Badge (Read Only for Faculty) */}
+                  <div className="spacious-lec-action-col">
+                    <span className={`lecture-status-badge status-${lecture.status || 'scheduled'}`}>
+                      {lecture.status_label || (lecture.status || 'scheduled').replace('_', ' ').toUpperCase()}
+                    </span>
+                  </div>
+                </article>
               ))}
             </div>
-
-            {/* Selected Day Spacious Uncongested Schedule */}
-            {currentSelected && (
-              <section
-                key={currentSelected.dayIndex}
-                className="spacious-day-section"
-                style={{ marginTop: '4px' }}
-              >
-                <div className="spacious-day-header" style={currentSelected.isToday ? { borderLeft: '3px solid #2563eb', background: '#eff6ff' } : {}}>
-                  <div className="spacious-day-header-left">
-                    <CalendarDays size={16} style={{ color: currentSelected.isToday ? '#2563eb' : '#64748b' }} />
-                    <span className="spacious-day-header-title">{currentSelected.day}</span>
-                    <span className="spacious-day-header-date">{currentSelected.formattedDate}</span>
-                    {currentSelected.isToday && (
-                      <span className="spacious-day-today-tag">TODAY</span>
-                    )}
-                  </div>
-                  <span className="spacious-day-lec-count">
-                    {currentSelected.dayLectures.length} lecture{currentSelected.dayLectures.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-
-                {currentSelected.dayLectures.length ? (
-                  <div className="spacious-timetable-container" style={{ marginTop: '8px' }}>
-                    {currentSelected.dayLectures.map((lecture) => (
-                      <article
-                        className={`spacious-lec-card status-${lecture.status || 'scheduled'}`}
-                        key={lecture.id}
-                      >
-                        {/* Time & Duration */}
-                        <div className="spacious-lec-time-col">
-                          <div className="spacious-lec-time">
-                            <Clock3 size={15} className="spacious-lec-time-icon" />
-                            <span>{lecture.start_time} – {lecture.end_time}</span>
-                          </div>
-                          <div className="spacious-lec-duration-pill">
-                            <span>⏱ {lecture.estimated_duration || '1 hr'}</span>
-                          </div>
-                        </div>
-
-                        {/* Subject & Info */}
-                        <div className="spacious-lec-main-col">
-                          <div className="spacious-lec-title-row">
-                            <h4 className="spacious-lec-subject">{lecture.subject}</h4>
-                          </div>
-
-                          <div className="spacious-lec-tags-row">
-                            <span className="spacious-lec-tag">
-                              <BookOpen size={13} style={{ color: '#2563eb' }} />
-                              <strong>{lecture.course_name || 'BCA'}</strong> {lecture.semester ? `(Sem ${lecture.semester})` : ''}
-                            </span>
-
-                            <span className="spacious-lec-tag">
-                              <MapPin size={13} style={{ color: '#0d9488' }} />
-                              <span>Room {lecture.room || 'LH-101'}</span>
-                            </span>
-
-                            {lecture.department && (
-                              <span className="spacious-lec-tag">
-                                <span>{lecture.department}</span>
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Status & Actions */}
-                        <div className="spacious-lec-action-col">
-                          <span className={`lecture-status-badge status-${lecture.status || 'scheduled'}`}>
-                            {lecture.status_label || (lecture.status || 'scheduled').replace('_', ' ').toUpperCase()}
-                          </span>
-
-                          {manager && (
-                            <button
-                              className="button button-link button-compact"
-                              disabled={busy}
-                              onClick={() => void removeLecture(lecture.id)}
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  <div style={{ textAlign: 'center', padding: '24px 0', color: '#64748b', fontSize: '13px', background: '#f8fafc', borderRadius: '10px', border: '1px dashed #cbd5e1', margin: '6px 0 12px' }}>
-                    No lectures scheduled for {currentSelected.day} ({currentSelected.formattedDate})
-                  </div>
-                )}
-              </section>
-            )}
-          </div>
-        )
-      })()}
+          ) : (
+            <div style={{ textAlign: 'center', padding: '28px 16px', color: '#64748b', fontSize: '13px', background: '#f8fafc', borderRadius: '10px', border: '1px dashed #cbd5e1', margin: '8px 0 16px' }}>
+              <p style={{ margin: 0, fontWeight: 500 }}>No lectures scheduled for {currentSelected.day} ({currentSelected.formattedDate})</p>
+              <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#94a3b8' }}>Lectures scheduled by college administration will appear here automatically.</p>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }
@@ -2413,7 +3470,7 @@ function App() {
         {logoutError && <div className="logout-warning">{logoutError}</div>}
         {pageMessage && <div className="notice notice-success"><Check size={17} />{pageMessage}</div>}
         {(page === 'Dasboard ' || page === 'dashboard') && (isManager(user.role) ? <Dasboard user={user} navigate={selectPage} /> : <FacultyDashboardPage user={user} navigate={selectPage} />)}
-        {page === 'timetable' && <TimetablePage user={user} />}
+        {page === 'timetable' && <TimetablePage user={user} navigate={selectPage} />}
         {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance') && <FacultyAttendanceTrackerPage user={user} />}
         {page === 'attendance_history' && <FacultyAttendanceTrackerPage user={user} />}
         {(page === 'reports' || page === 'attendance_reports') && <ReportsPage user={user} />}

@@ -155,7 +155,7 @@ class TaskUpdate(BaseModel):
 
 
 class WeeklyLectureCreate(BaseModel):
-    user_id: int = Field(gt=0)
+    user_id: int | None = Field(default=None, gt=0)
     department_id: int | None = Field(default=None, gt=0)
     subject: str | None = Field(default=None, max_length=200)
     subject_id: int | None = Field(default=None, gt=0)
@@ -165,7 +165,8 @@ class WeeklyLectureCreate(BaseModel):
     classroom_id: int | None = Field(default=None, gt=0)
     semester: int | None = Field(default=None, ge=1, le=12)
     lecture_type: str = Field(default="Theory", max_length=30)
-    day_of_week: int = Field(ge=0, le=6)
+    lecture_date: date | None = None
+    day_of_week: int | None = Field(default=None, ge=0, le=6)
     start_time: time_type
     end_time: time_type
     room: str | None = Field(default=None, max_length=100)
@@ -177,7 +178,35 @@ class WeeklyLectureCreate(BaseModel):
             raise ValueError("Lecture end time must be after its start time.")
         if not self.subject and not self.subject_id:
             raise ValueError("Subject name or subject ID must be provided.")
+        if self.lecture_date and self.day_of_week is None:
+            self.day_of_week = self.lecture_date.weekday()
+        elif self.day_of_week is None:
+            self.day_of_week = 0
         return self
+
+
+class BulkLectureImportItem(BaseModel):
+    lecture_date: date
+    subject: str = Field(min_length=1, max_length=200)
+    course_name: str | None = Field(default=None, max_length=200)
+    start_time: time_type
+    end_time: time_type
+    room: str | None = Field(default=None, max_length=100)
+    semester: int | None = Field(default=None, ge=1, le=12)
+    lecture_type: str = Field(default="Theory", max_length=30)
+    user_id: int | None = None
+    employee_id: str | None = None
+
+    @model_validator(mode="after")
+    def valid_times(self):
+        if self.end_time <= self.start_time:
+            raise ValueError("Lecture end time must be after its start time.")
+        return self
+
+
+class BulkLectureImportRequest(BaseModel):
+    target_user_id: int | None = None
+    items: list[BulkLectureImportItem]
 
 
 class WeeklyLectureUpdate(BaseModel):
@@ -191,6 +220,7 @@ class WeeklyLectureUpdate(BaseModel):
     classroom_id: int | None = Field(default=None, gt=0)
     semester: int | None = Field(default=None, ge=1, le=12)
     lecture_type: str | None = Field(default=None, max_length=30)
+    lecture_date: date | None = None
     day_of_week: int | None = Field(default=None, ge=0, le=6)
     start_time: time_type | None = None
     end_time: time_type | None = None
@@ -365,6 +395,21 @@ class FacultyAvailabilityUpdate(BaseModel):
 class FacultyAvailabilityReview(BaseModel):
     action: str = Field(pattern="^(approve|reject)$")
     admin_remarks: str | None = Field(default=None, max_length=1000)
+
+
+class UserProfileUpdate(BaseModel):
+    phone: str | None = None
+    address: str | None = None
+    gender: str | None = None
+    qualification: str | None = None
+    specialization: str | None = None
+    experience_years: float | None = None
+    pan_number: str | None = None
+    bank_name: str | None = None
+    bank_account_no: str | None = None
+    bank_ifsc: str | None = None
+    bank_branch: str | None = None
+    upi_id: str | None = None
 
 
 class AdditionalLectureCreate(BaseModel):
@@ -836,12 +881,23 @@ def _user_payload(user: models.User) -> dict:
         "full_name": user.full_name,
         "email": user.email,
         "username": user.username,
+        "phone": user.phone,
         "college_id": user.college_id,
         "department_id": user.department_id,
         "shift_id": user.shift_id,
         "designation": user.designation,
         "role": user.role.value if hasattr(user.role, "value") else str(user.role),
         "face_enrollment_status": user.face_enrollment_status.value if hasattr(user.face_enrollment_status, "value") else str(user.face_enrollment_status),
+        "qualification": user.qualification,
+        "specialization": user.specialization,
+        "experience_years": user.experience_years,
+        "address": user.address,
+        "pan_number": user.pan_number,
+        "bank_name": user.bank_name,
+        "bank_account_no": user.bank_account_no,
+        "bank_ifsc": user.bank_ifsc,
+        "bank_branch": user.bank_branch,
+        "upi_id": user.upi_id,
     }
 
 
@@ -1394,6 +1450,7 @@ def _weekly_lecture_payload(lecture: models.WeeklyLecture) -> dict:
         "floor": floor,
         "semester": lecture.semester,
         "lecture_type": lecture.lecture_type or "Theory",
+        "lecture_date": lecture.lecture_date.isoformat() if lecture.lecture_date else None,
         "day_of_week": lecture.day_of_week,
         "day_name": day_name,
         "start_time": lecture.start_time.strftime("%H:%M") if hasattr(lecture.start_time, "strftime") else str(lecture.start_time)[:5],
@@ -1674,10 +1731,15 @@ def _lecture_calendar_payload(
         for item in records
         if item.additional_lecture_request_id is not None
     }
-    weekly_by_day = {
-        weekday: [lecture for lecture in weekly_lectures if lecture.day_of_week == weekday]
-        for weekday in range(7)
-    }
+    # Date-specific lectures vs recurring template lectures
+    date_specific_weekly: dict[date, list[models.WeeklyLecture]] = {}
+    recurring_weekly_by_day: dict[int, list[models.WeeklyLecture]] = {w: [] for w in range(7)}
+    for lecture in weekly_lectures:
+        if lecture.lecture_date:
+            date_specific_weekly.setdefault(lecture.lecture_date, []).append(lecture)
+        else:
+            recurring_weekly_by_day[lecture.day_of_week].append(lecture)
+
     additional_by_date: dict[date, list[models.AdditionalLectureRequest]] = {}
     for lecture in additional_lectures:
         additional_by_date.setdefault(lecture.lecture_date, []).append(lecture)
@@ -1685,6 +1747,7 @@ def _lecture_calendar_payload(
     calendar = []
     current_date = start_date
     while current_date <= end_date:
+        current_day_weekly = date_specific_weekly.get(current_date, []) + recurring_weekly_by_day[current_date.weekday()]
         occurrences = [
             _lecture_occurrence_payload(
                 current_date,
@@ -1699,7 +1762,7 @@ def _lecture_calendar_payload(
                 lecture.end_time,
                 weekly_records.get((current_date, lecture.id)),
             )
-            for lecture in weekly_by_day[current_date.weekday()]
+            for lecture in current_day_weekly
         ]
         occurrences.extend(
             _lecture_occurrence_payload(
@@ -3066,6 +3129,88 @@ def create_app() -> FastAPI:
                 for eh in history
             ],
         }
+
+    @app.get("/user/profile")
+    def get_my_profile(
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        dept = db.query(models.Department).filter(models.Department.id == user.department_id).first() if user.department_id else None
+        college = db.query(models.College).filter(models.College.id == user.college_id).first() if user.college_id else None
+        assigned_subjects = db.query(models.FacultySubjectAssignment).filter(
+            models.FacultySubjectAssignment.faculty_id == user.id
+        ).all()
+        return {
+            "id": user.id,
+            "employee_id": user.employee_id,
+            "full_name": user.full_name,
+            "email": user.email,
+            "username": user.username,
+            "phone": user.phone,
+            "gender": user.gender,
+            "address": user.address,
+            "designation": user.designation,
+            "role": user.role.value if hasattr(user.role, "value") else str(user.role),
+            "department_id": user.department_id,
+            "department_name": dept.name if dept else "Unassigned",
+            "college_id": user.college_id,
+            "college_name": college.name if college else "AttendEase Campus",
+            "face_enrollment_status": user.face_enrollment_status.value if hasattr(user.face_enrollment_status, "value") else str(user.face_enrollment_status),
+            "qualification": user.qualification,
+            "specialization": user.specialization,
+            "experience_years": user.experience_years,
+            "date_of_joining": str(user.date_of_joining) if user.date_of_joining else None,
+            "pan_number": user.pan_number,
+            "bank_name": user.bank_name,
+            "bank_account_no": user.bank_account_no,
+            "bank_ifsc": user.bank_ifsc,
+            "bank_branch": user.bank_branch,
+            "upi_id": user.upi_id,
+            "assigned_subjects": [
+                {
+                    "id": a.id,
+                    "subject_id": a.subject_id,
+                    "subject_name": a.subject.name if a.subject else "Subject",
+                    "subject_code": a.subject.code if a.subject else "SUB",
+                }
+                for a in assigned_subjects
+            ],
+        }
+
+    @app.put("/user/profile")
+    def update_my_profile(
+        payload: UserProfileUpdate,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        if payload.phone is not None:
+            user.phone = payload.phone.strip() or None
+        if payload.address is not None:
+            user.address = payload.address.strip() or None
+        if payload.gender is not None:
+            user.gender = payload.gender.strip() or None
+        if payload.qualification is not None:
+            user.qualification = payload.qualification.strip() or None
+        if payload.specialization is not None:
+            user.specialization = payload.specialization.strip() or None
+        if payload.experience_years is not None:
+            user.experience_years = payload.experience_years
+        if payload.pan_number is not None:
+            user.pan_number = payload.pan_number.strip().upper() or None
+        if payload.bank_name is not None:
+            user.bank_name = payload.bank_name.strip() or None
+        if payload.bank_account_no is not None:
+            user.bank_account_no = payload.bank_account_no.strip() or None
+        if payload.bank_ifsc is not None:
+            user.bank_ifsc = payload.bank_ifsc.strip().upper() or None
+        if payload.bank_branch is not None:
+            user.bank_branch = payload.bank_branch.strip() or None
+        if payload.upi_id is not None:
+            user.upi_id = payload.upi_id.strip() or None
+        user.updated_at = _utcnow()
+        db.commit()
+        db.refresh(user)
+        return get_my_profile(user=user, db=db)
 
     @app.post("/faculty/biometrics/test-verify")
     def test_verify_faculty_biometrics(
@@ -5119,6 +5264,161 @@ def create_app() -> FastAPI:
         )
         return [_weekly_lecture_payload(item) for item in lectures]
 
+    @app.post("/timetable/lecture", status_code=status.HTTP_201_CREATED)
+    def create_date_lecture(
+        payload: WeeklyLectureCreate,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        target_user_id = user.id
+        if user.role in (models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD):
+            target_user_id = payload.user_id or user.id
+
+        lec_date = payload.lecture_date
+        weekday = lec_date.weekday() if lec_date else (payload.day_of_week or 0)
+
+        subject_title = payload.subject.strip() if payload.subject else None
+        if payload.subject_id:
+            sub = db.query(models.Subject).filter(
+                models.Subject.id == payload.subject_id,
+                models.Subject.college_id == user.college_id,
+            ).first()
+            if sub and not subject_title:
+                subject_title = sub.name
+
+        if not subject_title:
+            subject_title = "Scheduled Lecture"
+
+        lecture = models.WeeklyLecture(
+            college_id=user.college_id,
+            department_id=payload.department_id or user.department_id,
+            user_id=target_user_id,
+            subject=subject_title,
+            subject_id=payload.subject_id,
+            course_name=payload.course_name.strip() if payload.course_name else None,
+            course_id=payload.course_id,
+            academic_year_id=payload.academic_year_id,
+            classroom_id=payload.classroom_id,
+            semester=payload.semester,
+            lecture_type=payload.lecture_type or "Theory",
+            lecture_date=lec_date,
+            day_of_week=weekday,
+            start_time=payload.start_time,
+            end_time=payload.end_time,
+            room=payload.room.strip() if payload.room else None,
+            is_active=True,
+            status="scheduled",
+            created_by=user.id,
+        )
+        db.add(lecture)
+        db.commit()
+        db.refresh(lecture)
+        return _weekly_lecture_payload(lecture)
+
+    @app.delete("/timetable/lecture/{lecture_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_date_lecture(
+        lecture_id: int,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        query = db.query(models.WeeklyLecture).filter(
+            models.WeeklyLecture.id == lecture_id,
+            models.WeeklyLecture.college_id == user.college_id,
+        )
+        if user.role not in (models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD):
+            query = query.filter(models.WeeklyLecture.user_id == user.id)
+        lec = query.first()
+        if not lec:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lecture not found.")
+        lec.is_active = False
+        db.commit()
+
+    @app.post("/timetable/bulk-import", status_code=status.HTTP_201_CREATED)
+    def bulk_import_timetable(
+        payload: BulkLectureImportRequest,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        if not payload.items:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No lecture rows provided for import.")
+
+        is_admin_or_hod = user.role in (models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)
+
+        user_cache_by_emp: dict[str, models.User] = {}
+        user_cache_by_id: dict[int, models.User] = {user.id: user}
+
+        created_lectures = []
+        for item in payload.items:
+            # Enforce user isolation:
+            # A visiting faculty member can only import schedule for themselves
+            if not is_admin_or_hod:
+                target_user = user
+            else:
+                target_user = None
+                if item.employee_id:
+                    emp_key = item.employee_id.strip()
+                    if emp_key not in user_cache_by_emp:
+                        u = db.query(models.User).filter(
+                            models.User.college_id == user.college_id,
+                            models.User.employee_id == emp_key,
+                        ).first()
+                        if u:
+                            user_cache_by_emp[emp_key] = u
+                    target_user = user_cache_by_emp.get(emp_key)
+
+                if not target_user and item.user_id:
+                    if item.user_id not in user_cache_by_id:
+                        u = db.query(models.User).filter(
+                            models.User.college_id == user.college_id,
+                            models.User.id == item.user_id,
+                        ).first()
+                        if u:
+                            user_cache_by_id[item.user_id] = u
+                    target_user = user_cache_by_id.get(item.user_id)
+
+                if not target_user and payload.target_user_id:
+                    if payload.target_user_id not in user_cache_by_id:
+                        u = db.query(models.User).filter(
+                            models.User.college_id == user.college_id,
+                            models.User.id == payload.target_user_id,
+                        ).first()
+                        if u:
+                            user_cache_by_id[payload.target_user_id] = u
+                    target_user = user_cache_by_id.get(payload.target_user_id)
+
+                if not target_user:
+                    target_user = user
+
+            lec_date = item.lecture_date
+            weekday = lec_date.weekday()
+
+            lec = models.WeeklyLecture(
+                college_id=user.college_id,
+                department_id=target_user.department_id or user.department_id,
+                user_id=target_user.id,
+                subject=item.subject.strip(),
+                course_name=item.course_name.strip() if item.course_name else None,
+                semester=item.semester,
+                lecture_type=item.lecture_type or "Theory",
+                lecture_date=lec_date,
+                day_of_week=weekday,
+                start_time=item.start_time,
+                end_time=item.end_time,
+                room=item.room.strip() if item.room else None,
+                is_active=True,
+                status="scheduled",
+                created_by=user.id,
+            )
+            db.add(lec)
+            created_lectures.append(lec)
+
+        db.commit()
+        return {
+            "status": "success",
+            "imported_count": len(created_lectures),
+            "message": f"Successfully scheduled {len(created_lectures)} lectures across your calendar.",
+        }
+
     @app.get("/lecture-attendance/mine")
     def my_lecture_attendance(
         lecture_date: date,
@@ -5133,8 +5433,14 @@ def create_app() -> FastAPI:
             .filter(
                 models.WeeklyLecture.user_id == user.id,
                 models.WeeklyLecture.college_id == user.college_id,
-                models.WeeklyLecture.day_of_week == lecture_date.weekday(),
                 models.WeeklyLecture.is_active.is_(True),
+                or_(
+                    models.WeeklyLecture.lecture_date == lecture_date,
+                    and_(
+                        models.WeeklyLecture.lecture_date.is_(None),
+                        models.WeeklyLecture.day_of_week == lecture_date.weekday(),
+                    ),
+                ),
             )
             .all()
         )
@@ -5333,8 +5639,14 @@ def create_app() -> FastAPI:
                 models.WeeklyLecture.id == payload.schedule_id,
                 models.WeeklyLecture.user_id == user.id,
                 models.WeeklyLecture.college_id == user.college_id,
-                models.WeeklyLecture.day_of_week == payload.lecture_date.weekday(),
                 models.WeeklyLecture.is_active.is_(True),
+                or_(
+                    models.WeeklyLecture.lecture_date == payload.lecture_date,
+                    and_(
+                        models.WeeklyLecture.lecture_date.is_(None),
+                        models.WeeklyLecture.day_of_week == payload.lecture_date.weekday(),
+                    ),
+                ),
             ).first()
             if lecture is None:
                 # Check if user is an accepted substitute faculty for this lecture & date
@@ -5830,6 +6142,7 @@ def create_app() -> FastAPI:
             user_id=teacher.id,
             subject=subject_title,
             course_name=course_name_val,
+            lecture_date=payload.lecture_date,
             day_of_week=payload.day_of_week,
             start_time=payload.start_time,
             end_time=payload.end_time,

@@ -1,11 +1,110 @@
 import React, { useEffect, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, CalendarCheck, CheckCircle2,
-  Clock, Clock3, DoorOpen, Edit3,
+  Clock, Clock3, Copy, DoorOpen, Download, Edit3, FileSpreadsheet,
   LayoutGrid, List, Plus, Power, RefreshCw, School, Search, ShieldAlert,
-  Trash2, UserCheck, UserPlus, Users, X
+  Trash2, UploadCloud, UserCheck, UserPlus, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+
+type ScheduleGridRow = {
+  id: string
+  date: string
+  userId?: number | ''
+  employeeId?: string
+  subject: string
+  course: string
+  startTime: string
+  endTime: string
+  room: string
+}
+
+function downloadScheduleCsvTemplate() {
+  const headers = 'Date,Subject,Course,Start Time,End Time,Room,Faculty Employee ID'
+  const sample1 = '2026-12-01,Database Management Systems,BCA Sem 3,09:00,10:00,LH-101,FAC001'
+  const sample2 = '2026-12-01,Cloud Computing Architecture,MCA Sem 1,10:30,11:30,Lab-2,FAC002'
+  const sample3 = '2026-12-08,Advanced Web Technologies,BCA Sem 3,09:00,10:00,LH-101,FAC001'
+  const sample4 = '2026-12-08,AI & Machine Learning Basics,MCA Sem 1,14:00,15:00,CS Lab 1,FAC003'
+  const csvContent = `${headers}\n${sample1}\n${sample2}\n${sample3}\n${sample4}\n`
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.setAttribute('href', url)
+  link.setAttribute('download', 'attendease_admin_semester_schedule_template.csv')
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
+function parseScheduleCsv(text: string): { rows: ScheduleGridRow[]; errors: string[] } {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  if (lines.length < 2) {
+    return { rows: [], errors: ['CSV file is empty or has no data rows.'] }
+  }
+
+  const headerParts = lines[0].split(',').map((h) => h.replace(/^["']|["']$/g, '').trim().toLowerCase())
+  const getColIdx = (keywords: string[]) => headerParts.findIndex((h) => keywords.some((k) => h.includes(k)))
+
+  const dateIdx = getColIdx(['date', 'day'])
+  const subjectIdx = getColIdx(['subject', 'topic', 'title', 'paper'])
+  const courseIdx = getColIdx(['course', 'class', 'sem', 'batch', 'prog'])
+  const startIdx = getColIdx(['start', 'from'])
+  const endIdx = getColIdx(['end', 'to'])
+  const roomIdx = getColIdx(['room', 'lab', 'hall', 'class'])
+  const empIdx = getColIdx(['faculty', 'employee', 'emp', 'teacher', 'eid'])
+
+  if (subjectIdx === -1) {
+    return { rows: [], errors: ['Could not find a "Subject" column in the CSV.'] }
+  }
+
+  const rows: ScheduleGridRow[] = []
+  const errors: string[] = []
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i]
+    if (!line) continue
+    const parts = line.split(',').map((s) => s.replace(/^["']|["']$/g, '').trim())
+
+    let rawDate = dateIdx !== -1 ? parts[dateIdx] || '' : ''
+    if (/^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(rawDate)) {
+      const p = rawDate.split(/[-/]/)
+      rawDate = `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`
+    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      errors.push(`Row ${i + 1}: Invalid date "${rawDate}". Use YYYY-MM-DD format (e.g. 2026-12-01).`)
+      continue
+    }
+
+    const subject = subjectIdx !== -1 ? parts[subjectIdx] || '' : ''
+    if (!subject) {
+      errors.push(`Row ${i + 1}: Subject is missing.`)
+      continue
+    }
+
+    const course = courseIdx !== -1 ? parts[courseIdx] || '' : ''
+    let startTime = startIdx !== -1 ? parts[startIdx] || '' : '09:00'
+    let endTime = endIdx !== -1 ? parts[endIdx] || '' : '10:00'
+
+    if (/^\d:\d{2}$/.test(startTime)) startTime = `0${startTime}`
+    if (/^\d:\d{2}$/.test(endTime)) endTime = `0${endTime}`
+
+    const room = roomIdx !== -1 ? parts[roomIdx] || '' : ''
+    const employeeId = empIdx !== -1 ? parts[empIdx] || undefined : undefined
+
+    rows.push({
+      id: `row-${i}-${Date.now()}`,
+      date: rawDate,
+      subject,
+      course,
+      startTime,
+      endTime,
+      room,
+      employeeId,
+    })
+  }
+
+  return { rows, errors }
+}
 
 interface LectureItem {
   id: number
@@ -30,6 +129,7 @@ interface LectureItem {
   floor: string | null
   semester: number | null
   lecture_type: string
+  lecture_date?: string | null
   day_of_week: number
   day_name: string
   start_time: string
@@ -152,6 +252,7 @@ export function LectureTimetablePage() {
   const [formAYId, setFormAYId] = useState<number | ''>('')
   const [formSemester, setFormSemester] = useState<number>(1)
   const [formType, setFormType] = useState('Theory')
+  const [formLectureDate, setFormLectureDate] = useState<string>('')
   const [formDay, setFormDay] = useState<number>(0)
   const [formStartTime, setFormStartTime] = useState('09:00')
   const [formEndTime, setFormEndTime] = useState('10:30')
@@ -171,6 +272,16 @@ export function LectureTimetablePage() {
   const [targetStatus, setTargetStatus] = useState<string>('scheduled')
   const [cancelReason, setCancelReason] = useState<string>('')
   const [statusModalBusy, setStatusModalBusy] = useState(false)
+
+  // Semester Schedule Planner Modal State (Admin)
+  const [showBulkModal, setShowBulkModal] = useState(false)
+  const [bulkMode, setBulkMode] = useState<'csv' | 'grid'>('csv')
+  const [csvFile, setCsvFile] = useState<File | null>(null)
+  const [csvParsedRows, setCsvParsedRows] = useState<ScheduleGridRow[]>([])
+  const [csvErrors, setCsvErrors] = useState<string[]>([])
+  const [bulkDefaultFacultyId, setBulkDefaultFacultyId] = useState<number | ''>('')
+  const [gridRows, setGridRows] = useState<ScheduleGridRow[]>([])
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   // Load Main Timetable Data
   const loadTimetable = async () => {
@@ -285,6 +396,7 @@ export function LectureTimetablePage() {
     setFormAYId(activeAY ? activeAY.id : (academicYears[0]?.id || ''))
     setFormSemester(1)
     setFormType('Theory')
+    setFormLectureDate('')
     setFormDay(0)
     setFormStartTime('09:00')
     setFormEndTime('10:30')
@@ -305,6 +417,7 @@ export function LectureTimetablePage() {
     setFormAYId(lec.academic_year_id || '')
     setFormSemester(lec.semester || 1)
     setFormType(lec.lecture_type || 'Theory')
+    setFormLectureDate(lec.lecture_date || '')
     setFormDay(lec.day_of_week)
     setFormStartTime(lec.start_time)
     setFormEndTime(lec.end_time)
@@ -350,6 +463,7 @@ export function LectureTimetablePage() {
         academic_year_id: formAYId ? Number(formAYId) : null,
         semester: Number(formSemester),
         lecture_type: formType,
+        lecture_date: formLectureDate || null,
         day_of_week: Number(formDay),
         start_time: formStartTime,
         end_time: formEndTime,
@@ -440,6 +554,120 @@ export function LectureTimetablePage() {
     }
   }
 
+  // --- Semester Schedule Planner (Bulk Import) Handlers ---
+  function handleCsvFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setCsvFile(file)
+    setCsvErrors([])
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const content = event.target?.result as string
+      if (content) {
+        const { rows, errors } = parseScheduleCsv(content)
+        setCsvParsedRows(rows)
+        setCsvErrors(errors)
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  function handleAddGridRow() {
+    const lastRow = gridRows[gridRows.length - 1]
+    const todayStr = new Date().toISOString().split('T')[0]
+    setGridRows((prev) => [
+      ...prev,
+      {
+        id: `grid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: lastRow ? lastRow.date : todayStr,
+        userId: lastRow?.userId || bulkDefaultFacultyId || (facultyMembers[0]?.id || ''),
+        subject: '',
+        course: lastRow ? lastRow.course : '',
+        startTime: lastRow ? lastRow.startTime : '09:00',
+        endTime: lastRow ? lastRow.endTime : '10:00',
+        room: lastRow ? lastRow.room : '',
+      },
+    ])
+  }
+
+  function handleDuplicateRow(row: ScheduleGridRow) {
+    const d = new Date(row.date)
+    d.setDate(d.getDate() + 7)
+    const nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    setGridRows((prev) => [
+      ...prev,
+      {
+        ...row,
+        id: `grid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: nextDate,
+      },
+    ])
+  }
+
+  function handleDuplicateAllNextWeek() {
+    if (gridRows.length === 0) return
+    setGridRows((prev) => [
+      ...prev,
+      ...prev.map((row) => {
+        const d = new Date(row.date)
+        d.setDate(d.getDate() + 7)
+        const nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+        return {
+          ...row,
+          id: `grid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          date: nextDate,
+        }
+      }),
+    ])
+  }
+
+  function handleRemoveGridRow(id: string) {
+    setGridRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== id) : prev))
+  }
+
+  function handleUpdateGridRow(id: string, field: keyof ScheduleGridRow, value: any) {
+    setGridRows((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, [field]: value } : r))
+    )
+  }
+
+  async function handleBulkSubmit(rowsToImport: ScheduleGridRow[]) {
+    const validRows = rowsToImport.filter((r) => r.subject.trim() && r.date)
+    if (validRows.length === 0) {
+      setFeedback({ type: 'error', message: 'Please provide at least one valid lecture row with a Date and Subject.' })
+      return
+    }
+    setBulkBusy(true)
+    try {
+      const items = validRows.map((r) => ({
+        lecture_date: r.date,
+        subject: r.subject.trim(),
+        course_name: r.course?.trim() || null,
+        start_time: r.startTime,
+        end_time: r.endTime,
+        room: r.room?.trim() || null,
+        employee_id: r.employeeId?.trim() || undefined,
+        user_id: r.userId ? Number(r.userId) : (bulkDefaultFacultyId ? Number(bulkDefaultFacultyId) : undefined),
+      }))
+      const res = await api.post<{ status: string; imported_count: number; message: string }>('/timetable/bulk-import', {
+        target_user_id: bulkDefaultFacultyId ? Number(bulkDefaultFacultyId) : undefined,
+        items,
+      })
+      setFeedback({
+        type: 'success',
+        message: res.data.message || `Successfully scheduled ${res.data.imported_count} lectures into the system!`,
+      })
+      setShowBulkModal(false)
+      setCsvFile(null)
+      setCsvParsedRows([])
+      loadTimetable()
+    } catch (err) {
+      setFeedback({ type: 'error', message: errorMessage(err) })
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   // Render Status Badge
   const renderStatusBadge = (status: string) => {
     switch (status) {
@@ -517,6 +745,40 @@ export function LectureTimetablePage() {
           >
             <RefreshCw size={14} className={loading ? 'admin-spin mr-1' : 'mr-1'} />
             Refresh
+          </button>
+
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              const todayStr = new Date().toISOString().split('T')[0]
+              setBulkDefaultFacultyId(facultyMembers[0]?.id || '')
+              setGridRows([
+                {
+                  id: `grid-${Date.now()}`,
+                  date: todayStr,
+                  userId: facultyMembers[0]?.id || '',
+                  subject: '',
+                  course: '',
+                  startTime: '09:00',
+                  endTime: '10:00',
+                  room: '',
+                },
+              ])
+              setShowBulkModal(true)
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              background: '#f0f9ff',
+              borderColor: '#0284c7',
+              color: '#0369a1',
+              fontWeight: 600,
+            }}
+          >
+            <FileSpreadsheet size={15} />
+            <span>Semester Schedule Planner (Bulk Import)</span>
           </button>
 
           <button
@@ -1145,6 +1407,28 @@ export function LectureTimetablePage() {
                     </select>
                   </div>
 
+                  {/* Specific Calendar Date (Approach 2) */}
+                  <div className="admin-form-group">
+                    <label className="admin-form-label">Specific Calendar Date (Optional)</label>
+                    <input
+                      type="date"
+                      className="admin-input"
+                      value={formLectureDate}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setFormLectureDate(val)
+                        if (val) {
+                          const dt = new Date(val)
+                          const dayIdx = dt.getDay() === 0 ? 6 : dt.getDay() - 1
+                          setFormDay(dayIdx)
+                        }
+                      }}
+                    />
+                    <span style={{ fontSize: '11px', color: '#64748b', marginTop: 2 }}>
+                      {formLectureDate ? `Session scheduled for ${formLectureDate} only` : 'Leave blank for weekly repeating'}
+                    </span>
+                  </div>
+
                   {/* Day of the week */}
                   <div className="admin-form-group">
                     <label className="admin-form-label">Day of Week</label>
@@ -1365,6 +1649,423 @@ export function LectureTimetablePage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: SEMESTER SCHEDULE PLANNER (BULK IMPORT) ================= */}
+      {showBulkModal && (
+        <div className="admin-modal-backdrop" onClick={() => setShowBulkModal(false)}>
+          <div
+            className="admin-modal"
+            style={{ width: 'min(980px, 95vw)', maxHeight: '90vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="admin-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <FileSpreadsheet size={22} style={{ color: '#0284c7' }} />
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17 }}>Semester Schedule Planner (Bulk Import)</h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
+                    Bulk schedule lectures for visiting faculty members across exact dates. Users will only see their own assigned schedule.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="button-link"
+                onClick={() => setShowBulkModal(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="admin-modal-body">
+              {/* Mode Switcher Tabs */}
+              <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid #e2e8f0', paddingBottom: 12, marginBottom: 16 }}>
+                <button
+                  type="button"
+                  className={`button ${bulkMode === 'csv' ? 'button-primary' : 'button-secondary'}`}
+                  onClick={() => setBulkMode('csv')}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}
+                >
+                  <UploadCloud size={15} />
+                  <span>Option 1: 📄 1-Click Excel / CSV Upload</span>
+                </button>
+                <button
+                  type="button"
+                  className={`button ${bulkMode === 'grid' ? 'button-primary' : 'button-secondary'}`}
+                  onClick={() => setBulkMode('grid')}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}
+                >
+                  <FileSpreadsheet size={15} />
+                  <span>Option 2: ✍️ In-App Multi-Row Table</span>
+                </button>
+              </div>
+
+              {/* TAB 1: CSV FILE UPLOAD */}
+              {bulkMode === 'csv' && (
+                <div>
+                  {/* Download Template Box */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 10, padding: '12px 16px', gap: 12, marginBottom: 16 }}>
+                    <div>
+                      <strong style={{ fontSize: 13, color: '#0369a1' }}>Need the Admin CSV template?</strong>
+                      <p style={{ margin: '2px 0 0', fontSize: 12, color: '#0c4a6e' }}>
+                        Columns: Date, Subject, Course, Start Time, End Time, Room, Faculty Employee ID
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={downloadScheduleCsvTemplate}
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '6px 12px', background: '#fff', borderColor: '#0284c7', color: '#0369a1', fontWeight: 600 }}
+                    >
+                      <Download size={14} />
+                      <span>Download Sample CSV Template</span>
+                    </button>
+                  </div>
+
+                  {/* Fallback Faculty Dropdown if CSV has no Employee ID column */}
+                  <div className="admin-form-group mb-4">
+                    <label className="admin-form-label">
+                      Default Visiting Faculty Member (Used if row has no Employee ID):
+                    </label>
+                    <select
+                      className="admin-select"
+                      value={bulkDefaultFacultyId}
+                      onChange={(e) => setBulkDefaultFacultyId(e.target.value ? Number(e.target.value) : '')}
+                    >
+                      <option value="">-- Choose Default Faculty (Optional) --</option>
+                      {facultyMembers.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.full_name} ({f.employee_id}) · {f.department || 'General'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Dropzone */}
+                  <div
+                    style={{
+                      border: '2px dashed #cbd5e1',
+                      borderRadius: 12,
+                      padding: '24px 16px',
+                      textAlign: 'center',
+                      background: '#f8fafc',
+                      cursor: 'pointer',
+                      marginBottom: 16,
+                    }}
+                    onClick={() => document.getElementById('admin-semester-csv')?.click()}
+                  >
+                    <input
+                      id="admin-semester-csv"
+                      type="file"
+                      accept=".csv,text/csv,text/plain"
+                      style={{ display: 'none' }}
+                      onChange={handleCsvFileSelect}
+                    />
+                    <UploadCloud size={34} style={{ color: '#0284c7', marginBottom: 6 }} />
+                    <h4 style={{ margin: '0 0 4px', fontSize: 14, color: '#1e293b' }}>
+                      {csvFile ? `Selected: ${csvFile.name}` : 'Click to Browse or Drop your Semester CSV File'}
+                    </h4>
+                    <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
+                      Supports multi-faculty imports via "Faculty Employee ID" column or single faculty import
+                    </p>
+                  </div>
+
+                  {/* CSV Errors */}
+                  {csvErrors.length > 0 && (
+                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 14 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#b91c1c', fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>
+                        <AlertTriangle size={15} />
+                        <span>Warnings in CSV file:</span>
+                      </div>
+                      <ul style={{ margin: '0 0 0 18px', padding: 0, fontSize: 12, color: '#991b1b' }}>
+                        {csvErrors.slice(0, 5).map((err, idx) => (
+                          <li key={idx}>{err}</li>
+                        ))}
+                        {csvErrors.length > 5 && <li>...and {csvErrors.length - 5} more</li>}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Preview Table */}
+                  {csvParsedRows.length > 0 && (
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+                          📋 Parsed Schedule Preview ({csvParsedRows.length} lectures across {new Set(csvParsedRows.map((r) => r.date)).size} dates)
+                        </span>
+                        <button
+                          type="button"
+                          className="button-link"
+                          onClick={() => {
+                            setCsvFile(null)
+                            setCsvParsedRows([])
+                            setCsvErrors([])
+                          }}
+                          style={{ fontSize: 12, color: '#ef4444' }}
+                        >
+                          Clear File
+                        </button>
+                      </div>
+
+                      <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 16 }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                          <thead>
+                            <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#64748b' }}>
+                              <th style={{ padding: '6px 10px' }}>#</th>
+                              <th style={{ padding: '6px 10px' }}>Date</th>
+                              <th style={{ padding: '6px 10px' }}>Faculty / Employee ID</th>
+                              <th style={{ padding: '6px 10px' }}>Subject</th>
+                              <th style={{ padding: '6px 10px' }}>Course</th>
+                              <th style={{ padding: '6px 10px' }}>Time</th>
+                              <th style={{ padding: '6px 10px' }}>Room</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {csvParsedRows.map((row, idx) => (
+                              <tr key={row.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <td style={{ padding: '6px 10px', color: '#94a3b8' }}>{idx + 1}</td>
+                                <td style={{ padding: '6px 10px', fontWeight: 600, color: '#1e3a8a' }}>{row.date}</td>
+                                <td style={{ padding: '6px 10px', color: '#0f172a', fontWeight: 600 }}>{row.employeeId || (bulkDefaultFacultyId ? `ID: ${bulkDefaultFacultyId}` : 'Default')}</td>
+                                <td style={{ padding: '6px 10px', fontWeight: 600, color: '#0f172a' }}>{row.subject}</td>
+                                <td style={{ padding: '6px 10px', color: '#64748b' }}>{row.course || '—'}</td>
+                                <td style={{ padding: '6px 10px', color: '#334155' }}>{row.startTime} – {row.endTime}</td>
+                                <td style={{ padding: '6px 10px', color: '#64748b' }}>{row.room || '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => setShowBulkModal(false)}
+                          disabled={bulkBusy}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-primary"
+                          onClick={() => void handleBulkSubmit(csvParsedRows)}
+                          disabled={bulkBusy}
+                          style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                        >
+                          <CheckCircle2 size={15} />
+                          <span>{bulkBusy ? 'Importing…' : `Import All ${csvParsedRows.length} Lectures into Schedule`}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 2: IN-APP MULTI-ROW GRID */}
+              {bulkMode === 'grid' && (
+                <div>
+                  {/* Default Faculty Chooser */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 14px', marginBottom: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 260 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#334155', whiteSpace: 'nowrap' }}>Default Faculty:</span>
+                      <select
+                        className="admin-select"
+                        style={{ fontSize: 12, padding: '4px 8px' }}
+                        value={bulkDefaultFacultyId}
+                        onChange={(e) => {
+                          const val = e.target.value ? Number(e.target.value) : ''
+                          setBulkDefaultFacultyId(val)
+                          if (val) {
+                            setGridRows((prev) => prev.map((r) => (!r.userId ? { ...r, userId: val } : r)))
+                          }
+                        }}
+                      >
+                        <option value="">-- Apply to all rows --</option>
+                        {facultyMembers.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.full_name} ({f.employee_id}) · {f.department || 'General'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <span style={{ fontSize: 12, color: '#64748b' }}>
+                      💡 Use <strong>+7d</strong> to duplicate any row to the next week!
+                    </span>
+                  </div>
+
+                  <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 14 }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 840 }}>
+                      <thead>
+                        <tr style={{ background: '#f1f5f9', borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#475569' }}>
+                          <th style={{ padding: '6px 8px', width: 30 }}>#</th>
+                          <th style={{ padding: '6px 8px', width: 135 }}>Date</th>
+                          <th style={{ padding: '6px 8px', width: 170 }}>Visiting Faculty</th>
+                          <th style={{ padding: '6px 8px', minWidth: 160 }}>Subject Name</th>
+                          <th style={{ padding: '6px 8px', width: 110 }}>Course</th>
+                          <th style={{ padding: '6px 8px', width: 90 }}>Start</th>
+                          <th style={{ padding: '6px 8px', width: 90 }}>End</th>
+                          <th style={{ padding: '6px 8px', width: 85 }}>Room</th>
+                          <th style={{ padding: '6px 8px', width: 95, textAlign: 'center' }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {gridRows.map((row, idx) => (
+                          <tr key={row.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '4px 8px', color: '#94a3b8' }}>{idx + 1}</td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <input
+                                type="date"
+                                value={row.date}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'date', e.target.value)}
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                                required
+                              />
+                            </td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <select
+                                value={row.userId || ''}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'userId', e.target.value ? Number(e.target.value) : '')}
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                                required
+                              >
+                                <option value="">-- Select Faculty --</option>
+                                {facultyMembers.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.full_name} ({f.employee_id})
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <input
+                                value={row.subject}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'subject', e.target.value)}
+                                placeholder="e.g. Database Systems"
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                                required
+                              />
+                            </td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <input
+                                value={row.course}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'course', e.target.value)}
+                                placeholder="e.g. BCA Sem 3"
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                              />
+                            </td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <input
+                                type="time"
+                                value={row.startTime}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'startTime', e.target.value)}
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                                required
+                              />
+                            </td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <input
+                                type="time"
+                                value={row.endTime}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'endTime', e.target.value)}
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                                required
+                              />
+                            </td>
+                            <td style={{ padding: '4px 8px' }}>
+                              <input
+                                value={row.room}
+                                onChange={(e) => handleUpdateGridRow(row.id, 'room', e.target.value)}
+                                placeholder="LH-101"
+                                style={{ width: '100%', fontSize: 11.5, padding: '3px 5px', borderRadius: 5, border: '1px solid #cbd5e1' }}
+                              />
+                            </td>
+                            <td style={{ padding: '4px 8px', textAlign: 'center' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                                <button
+                                  type="button"
+                                  className="button-link"
+                                  onClick={() => handleDuplicateRow(row)}
+                                  title="Duplicate for next week (+7 days)"
+                                  style={{ padding: '2px 5px', fontSize: 11, color: '#0284c7', background: '#f0f9ff', borderRadius: 4 }}
+                                >
+                                  <Copy size={12} />
+                                  <span>+7d</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button-link"
+                                  onClick={() => handleRemoveGridRow(row.id)}
+                                  title="Remove row"
+                                  disabled={gridRows.length <= 1}
+                                  style={{ padding: '2px 5px', color: gridRows.length <= 1 ? '#cbd5e1' : '#ef4444' }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Toolbar */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 18 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={handleAddGridRow}
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '5px 10px' }}
+                      >
+                        <Plus size={13} />
+                        <span>+ Add Row</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={handleDuplicateAllNextWeek}
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '5px 10px' }}
+                      >
+                        <Copy size={13} />
+                        <span>Duplicate All (+7 Days)</span>
+                      </button>
+                    </div>
+
+                    <span style={{ fontSize: 12, color: '#64748b' }}>
+                      {gridRows.filter((r) => r.subject.trim()).length} filled row{gridRows.filter((r) => r.subject.trim()).length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  {/* Footer */}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => setShowBulkModal(false)}
+                      disabled={bulkBusy}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => void handleBulkSubmit(gridRows)}
+                      disabled={bulkBusy || gridRows.filter((r) => r.subject.trim()).length === 0}
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
+                    >
+                      <CheckCircle2 size={15} />
+                      <span>{bulkBusy ? 'Saving…' : `Save All (${gridRows.filter((r) => r.subject.trim()).length}) Lectures to Schedule`}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
