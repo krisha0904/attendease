@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  BookOpen, CalendarPlus, CircleHelp, Clock3, Fingerprint, FolderOpen, Landmark, MapPin,
+  BookOpen, CalendarPlus, CircleHelp, Clock3, FileSpreadsheet, Fingerprint, FolderOpen, Landmark, MapPin,
   KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
@@ -13,6 +13,7 @@ import { FacultyAttendanceTrackerPage } from './FacultyAttendanceTrackerPage'
 import { FacultyBiometricsPage } from './FacultyBiometricsPage'
 import { FacultyAvailabilityPage } from './FacultyAvailabilityPage'
 import { FacultyCorrectionsPage } from './FacultyCorrectionsPage'
+import { TimesheetPage } from './TimesheetPage'
 
 type Role = 'super_admin' | 'college_admin' | 'hod' | 'attendance_manager' | 'read_only_admin' | 'faculty' | 'staff'
 type Portal = 'admin' | 'user'
@@ -165,6 +166,7 @@ const staffNavigation: NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { key: 'timetable', label: 'My Timetable', icon: CalendarDays },
   { key: 'attendance_tracker', label: 'Attendance Tracker', icon: Clock3 },
+  { key: 'timesheet', label: 'Timesheet', icon: FileSpreadsheet },
   { key: 'additional_lectures', label: 'Additional Lecture', icon: CalendarPlus },
   { key: 'notifications', label: 'Notifications', icon: Bell },
   { key: 'profile', label: 'My Profile', icon: UserRound },
@@ -3473,6 +3475,7 @@ function App() {
         {page === 'timetable' && <TimetablePage user={user} navigate={selectPage} />}
         {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance') && <FacultyAttendanceTrackerPage user={user} />}
         {page === 'attendance_history' && <FacultyAttendanceTrackerPage user={user} />}
+        {page === 'timesheet' && <TimesheetPage />}
         {(page === 'reports' || page === 'attendance_reports') && <ReportsPage user={user} />}
         {page === 'leave' && <LeavePage user={user} />}
         {page === 'additional_lectures' && <AdditionalLecturesPage user={user} />}

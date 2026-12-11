@@ -1,3 +1,4 @@
+import calendar
 import csv
 import hashlib
 import hmac
@@ -5287,6 +5288,751 @@ def create_app() -> FastAPI:
                 "campus_name": campus_loc.name if campus_loc else "Apex Main Campus",
             }
         }
+
+    def _user_initials(full_name: str) -> str:
+        titles = {"dr", "dr.", "prof", "prof.", "mr", "mr.", "mrs", "mrs.", "ms", "ms."}
+        parts = [p for p in (full_name or "").strip().split() if p.lower() not in titles]
+        if not parts:
+            parts = (full_name or "U").strip().split()
+        if len(parts) >= 2:
+            return (parts[0][0] + parts[-1][0]).upper()
+        return (parts[0][:2] if parts else "U").upper()
+
+    def _timesheet_date_range(
+        view_mode: str,
+        target_date: date | None,
+        month: int | None,
+        year: int | None,
+        now: datetime,
+    ) -> tuple[date, date, str, int, int]:
+        mode = (view_mode or "month").lower()
+        anchor = target_date or now.date()
+        if mode == "daily":
+            return anchor, anchor, anchor.strftime("%d %b %Y"), anchor.month, anchor.year
+        if mode == "weekly":
+            start_d = anchor - timedelta(days=anchor.weekday())
+            end_d = start_d + timedelta(days=6)
+            if start_d.month == end_d.month:
+                label = f"{start_d.strftime('%d')} – {end_d.strftime('%d %b %Y')}"
+            else:
+                label = f"{start_d.strftime('%d %b')} – {end_d.strftime('%d %b %Y')}"
+            return start_d, end_d, label, anchor.month, anchor.year
+        cur_year = year if year else anchor.year
+        cur_month = month if (month is not None and 1 <= month <= 12) else anchor.month
+        start_d = date(cur_year, cur_month, 1)
+        end_d = date(cur_year, cur_month, calendar.monthrange(cur_year, cur_month)[1])
+        return start_d, end_d, start_d.strftime("%B %Y"), cur_month, cur_year
+
+    def _format_lecture_category(raw_type: str | None) -> str:
+        t = (raw_type or "Theory").strip()
+        if not t:
+            return "Theory Lecture"
+        lower = t.lower()
+        if any(k in lower for k in ("lecture", "lab", "practical", "tutorial", "seminar", "workshop")):
+            return t
+        return f"{t} Lecture"
+
+    def _build_timesheet_payload(
+        db: Session,
+        target_user: models.User,
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        sort_by: str = "date",
+        sort_dir: str = "asc",
+        include_non_working: bool = True,
+    ) -> dict:
+        now = _attendance_now()
+        today = now.date()
+        mode = (view_mode or "month").lower()
+        if mode not in ("daily", "weekly", "month"):
+            mode = "month"
+
+        start_date, end_date, period_label, cur_month, cur_year = _timesheet_date_range(
+            mode, target_date, month, year, now
+        )
+
+        college = db.query(models.College).filter(models.College.id == target_user.college_id).first()
+        dept = target_user.department
+        shift = target_user.working_shift
+        if not shift:
+            shift = (
+                db.query(models.WorkingShift)
+                .filter(models.WorkingShift.college_id == target_user.college_id, models.WorkingShift.is_active.is_(True))
+                .first()
+            )
+
+        shift_span_hours = 8.0
+        full_day_threshold = 6.0
+        half_day_threshold = 4.0
+        if shift and shift.start_time and shift.end_time:
+            s_dt = datetime.combine(today, shift.start_time)
+            e_dt = datetime.combine(today, shift.end_time)
+            if shift.is_overnight or e_dt <= s_dt:
+                e_dt += timedelta(days=1)
+            span_mins = _working_minutes(s_dt, e_dt)
+            if span_mins > 0:
+                shift_span_hours = round(span_mins / 60.0, 1)
+            if shift.full_day_minutes:
+                full_day_threshold = round(shift.full_day_minutes / 60.0, 1)
+            if shift.half_day_minutes:
+                half_day_threshold = round(shift.half_day_minutes / 60.0, 1)
+
+        holidays = (
+            db.query(models.Holiday)
+            .filter(
+                models.Holiday.college_id == target_user.college_id,
+                models.Holiday.date >= start_date,
+                models.Holiday.date <= end_date,
+            )
+            .order_by(models.Holiday.date.asc())
+            .all()
+        )
+        holiday_by_date: dict[date, list[models.Holiday]] = {}
+        for h in holidays:
+            holiday_by_date.setdefault(h.date, []).append(h)
+
+        att_records = (
+            db.query(models.AttendanceRecord)
+            .filter(
+                models.AttendanceRecord.college_id == target_user.college_id,
+                models.AttendanceRecord.user_id == target_user.id,
+                models.AttendanceRecord.date >= start_date,
+                models.AttendanceRecord.date <= end_date,
+            )
+            .all()
+        )
+        att_by_date = {rec.date: rec for rec in att_records}
+
+        weekly_lectures = (
+            db.query(models.WeeklyLecture)
+            .filter(
+                models.WeeklyLecture.college_id == target_user.college_id,
+                models.WeeklyLecture.is_active.is_(True),
+                or_(
+                    models.WeeklyLecture.user_id == target_user.id,
+                    models.WeeklyLecture.substitute_faculty_id == target_user.id,
+                ),
+            )
+            .all()
+        )
+
+        sub_assignments = (
+            db.query(models.SubstituteAssignment)
+            .filter(
+                models.SubstituteAssignment.college_id == target_user.college_id,
+                models.SubstituteAssignment.lecture_date >= start_date,
+                models.SubstituteAssignment.lecture_date <= end_date,
+                or_(
+                    models.SubstituteAssignment.original_faculty_id == target_user.id,
+                    models.SubstituteAssignment.substitute_faculty_id == target_user.id,
+                ),
+            )
+            .all()
+        )
+        reassigned_away: set[tuple[date, int]] = set()
+        extra_sub_by_date: dict[date, list[models.SubstituteAssignment]] = {}
+        for sa in sub_assignments:
+            sa_status = (sa.status or "").lower()
+            if sa_status in ("rejected", "revoked", "cancelled"):
+                continue
+            if sa.original_faculty_id == target_user.id and sa.substitute_faculty_id != target_user.id:
+                reassigned_away.add((sa.lecture_date, sa.lecture_id))
+            if sa.substitute_faculty_id == target_user.id:
+                extra_sub_by_date.setdefault(sa.lecture_date, []).append(sa)
+
+        additional_lectures = (
+            db.query(models.AdditionalLectureRequest)
+            .filter(
+                models.AdditionalLectureRequest.college_id == target_user.college_id,
+                models.AdditionalLectureRequest.user_id == target_user.id,
+                models.AdditionalLectureRequest.lecture_date >= start_date,
+                models.AdditionalLectureRequest.lecture_date <= end_date,
+                models.AdditionalLectureRequest.status == "approved",
+            )
+            .all()
+        )
+        addl_by_date: dict[date, list[models.AdditionalLectureRequest]] = {}
+        for a in additional_lectures:
+            addl_by_date.setdefault(a.lecture_date, []).append(a)
+
+        lec_records = (
+            db.query(models.LectureAttendanceRecord)
+            .filter(
+                models.LectureAttendanceRecord.college_id == target_user.college_id,
+                models.LectureAttendanceRecord.user_id == target_user.id,
+                models.LectureAttendanceRecord.lecture_date >= start_date,
+                models.LectureAttendanceRecord.lecture_date <= end_date,
+            )
+            .all()
+        )
+        weekly_rec_map = {
+            (r.lecture_date, r.weekly_lecture_id): r
+            for r in lec_records
+            if r.weekly_lecture_id is not None
+        }
+        addl_rec_map = {
+            (r.lecture_date, r.additional_lecture_request_id): r
+            for r in lec_records
+            if r.additional_lecture_request_id is not None
+        }
+
+        date_specific_weekly: dict[date, list[models.WeeklyLecture]] = {}
+        recurring_weekly: dict[int, list[models.WeeklyLecture]] = {w: [] for w in range(7)}
+        for w in weekly_lectures:
+            if w.lecture_date:
+                date_specific_weekly.setdefault(w.lecture_date, []).append(w)
+            else:
+                recurring_weekly[w.day_of_week].append(w)
+
+        day_groups: list[dict] = []
+        total_work_minutes = 0
+        logged_days = 0
+        on_leave_days = 0
+        half_day_days = 0
+        missed_lectures = 0
+        cancelled_lectures = 0
+        completed_lectures = 0
+        scheduled_lectures = 0
+        holiday_days = 0
+        holiday_labels: list[str] = []
+        weekend_days = 0
+        dept_name_fallback = dept.name if dept else "Academic Department"
+
+        cur_d = start_date
+        while cur_d <= end_date:
+            is_future_in_current_month = (
+                mode == "month" and start_date <= today and cur_d > today
+            )
+            has_holiday = cur_d in holiday_by_date
+            has_att = cur_d in att_by_date
+            has_addl = cur_d in addl_by_date
+            has_sub = cur_d in extra_sub_by_date
+
+            if is_future_in_current_month and not (has_holiday or has_att or has_addl or has_sub):
+                cur_d += timedelta(days=1)
+                continue
+
+            entries: list[dict] = []
+            day_work_minutes = 0
+            day_type = "weekday"
+
+            if has_holiday:
+                day_type = "holiday"
+                holiday_days += 1
+                for h in holiday_by_date[cur_d]:
+                    holiday_labels.append(f"{h.name} ({cur_d.strftime('%d %b')})")
+                    entries.append({
+                        "entry_id": f"hol-{cur_d.isoformat()}-{h.id}",
+                        "project": "Holiday",
+                        "task_category": "Optional Holiday" if h.is_optional else "Public Holiday",
+                        "task_no": f"HOL-{h.id:03d}",
+                        "task_title": f"{h.name} ({h.description})" if h.description else f"{h.name} (College holiday)",
+                        "work_hours": 0.0,
+                        "work_minutes": 0,
+                        "row_type": "holiday",
+                        "status": "holiday",
+                    })
+            elif has_att and att_by_date[cur_d].status == models.AttendanceStatus.ON_LEAVE:
+                day_type = "leave"
+                on_leave_days += 1
+                att = att_by_date[cur_d]
+                entries.append({
+                    "entry_id": f"lve-{cur_d.isoformat()}-{att.id}",
+                    "project": "Leave / HR",
+                    "task_category": "On Leave",
+                    "task_no": f"LVE-{att.id:03d}",
+                    "task_title": att.override_reason or "Approved Leave",
+                    "work_hours": 0.0,
+                    "work_minutes": 0,
+                    "row_type": "leave",
+                    "status": "on_leave",
+                })
+            else:
+                day_weekly = [
+                    w for w in (date_specific_weekly.get(cur_d, []) + recurring_weekly[cur_d.weekday()])
+                    if (cur_d, w.id) not in reassigned_away
+                ]
+                seen_weekly_ids = {w.id for w in day_weekly}
+                sub_items: list[tuple[models.WeeklyLecture, bool]] = [
+                    (w, w.substitute_faculty_id == target_user.id) for w in day_weekly
+                ]
+                for sa in extra_sub_by_date.get(cur_d, []):
+                    if sa.lecture and sa.lecture.id not in seen_weekly_ids:
+                        sub_items.append((sa.lecture, True))
+                        seen_weekly_ids.add(sa.lecture.id)
+
+                lecture_worked_mins_today = 0
+
+                for w, is_sub in sorted(sub_items, key=lambda pair: pair[0].start_time):
+                    scheduled_lectures += 1
+                    rec = weekly_rec_map.get((cur_d, w.id))
+                    starts_at = datetime.combine(cur_d, w.start_time)
+                    ends_at = datetime.combine(cur_d, w.end_time)
+                    w_status = (getattr(w, "status", "scheduled") or "scheduled").lower()
+
+                    if w_status == "cancelled":
+                        worked_mins = 0
+                        cancelled_lectures += 1
+                        row_type = "missed"
+                        lec_status = "cancelled"
+                    elif rec and rec.punch_in_time:
+                        if rec.punch_out_time:
+                            worked_mins = _working_minutes(rec.punch_in_time, rec.punch_out_time)
+                            completed_lectures += 1
+                            lec_status = "completed"
+                        elif cur_d == today:
+                            worked_mins = _working_minutes(rec.punch_in_time, min(ends_at, now))
+                            lec_status = "in_progress"
+                        else:
+                            worked_mins = 0
+                            lec_status = "missed"
+                            missed_lectures += 1
+                        row_type = "work" if worked_mins > 0 else "missed"
+                    elif ends_at < now:
+                        worked_mins = 0
+                        missed_lectures += 1
+                        row_type = "missed"
+                        lec_status = "missed"
+                    else:
+                        worked_mins = 0
+                        row_type = "scheduled"
+                        lec_status = "scheduled"
+
+                    lecture_worked_mins_today += worked_mins
+                    day_work_minutes += worked_mins
+
+                    subj_name = w.subject or (w.subject_rel.name if w.subject_rel else "Lecture")
+                    subj_code = w.subject_rel.code if w.subject_rel else f"LEC-{w.id:03d}"
+                    course_title = (
+                        w.course_name
+                        or (w.course_rel.name if w.course_rel else None)
+                        or (w.department.name if w.department else None)
+                        or dept_name_fallback
+                    )
+                    room_label = w.room or (w.classroom.room_number if w.classroom else None)
+                    slot_label = f"{w.start_time.strftime('%I:%M %p')} – {w.end_time.strftime('%I:%M %p')}"
+                    desc = f"{subj_name} · {slot_label}" + (f" ({room_label})" if room_label else "")
+                    if lec_status == "cancelled":
+                        desc += " · Cancelled"
+                    elif lec_status == "missed":
+                        desc += " · Missed"
+                    elif lec_status == "in_progress":
+                        desc += " · In Progress"
+
+                    cat_label = (
+                        "Cancelled Lecture"
+                        if lec_status == "cancelled"
+                        else ("Substitute Lecture" if is_sub else _format_lecture_category(getattr(w, "lecture_type", None) or (w.subject_rel.subject_type if w.subject_rel else None)))
+                    )
+                    entries.append({
+                        "entry_id": f"lec-{cur_d.isoformat()}-{w.id}",
+                        "project": course_title,
+                        "task_category": cat_label,
+                        "task_no": subj_code,
+                        "task_title": desc,
+                        "work_hours": round(worked_mins / 60.0, 2),
+                        "work_minutes": worked_mins,
+                        "row_type": row_type,
+                        "status": lec_status,
+                    })
+
+                for a in sorted(addl_by_date.get(cur_d, []), key=lambda item: item.start_time):
+                    scheduled_lectures += 1
+                    rec = addl_rec_map.get((cur_d, a.id))
+                    starts_at = datetime.combine(cur_d, a.start_time)
+                    ends_at = datetime.combine(cur_d, a.end_time)
+                    if rec and rec.punch_in_time:
+                        if rec.punch_out_time:
+                            worked_mins = _working_minutes(rec.punch_in_time, rec.punch_out_time)
+                            completed_lectures += 1
+                            lec_status = "completed"
+                        elif cur_d == today:
+                            worked_mins = _working_minutes(rec.punch_in_time, min(ends_at, now))
+                            lec_status = "in_progress"
+                        else:
+                            worked_mins = 0
+                            lec_status = "missed"
+                            missed_lectures += 1
+                        row_type = "work" if worked_mins > 0 else "missed"
+                    elif ends_at < now:
+                        worked_mins = 0
+                        missed_lectures += 1
+                        row_type = "missed"
+                        lec_status = "missed"
+                    else:
+                        worked_mins = 0
+                        row_type = "scheduled"
+                        lec_status = "scheduled"
+
+                    lecture_worked_mins_today += worked_mins
+                    day_work_minutes += worked_mins
+
+                    slot_label = f"{a.start_time.strftime('%I:%M %p')} – {a.end_time.strftime('%I:%M %p')}"
+                    desc = f"{a.subject} · {slot_label}" + (f" ({a.room})" if a.room else "")
+                    if lec_status == "missed":
+                        desc += " · Missed"
+                    entries.append({
+                        "entry_id": f"add-{cur_d.isoformat()}-{a.id}",
+                        "project": "Additional Lecture",
+                        "task_category": "Additional Lecture",
+                        "task_no": f"ADD-{a.id:03d}",
+                        "task_title": desc,
+                        "work_hours": round(worked_mins / 60.0, 2),
+                        "work_minutes": worked_mins,
+                        "row_type": row_type,
+                        "status": lec_status,
+                    })
+
+                if has_att:
+                    att = att_by_date[cur_d]
+                    if att.status == models.AttendanceStatus.HALF_DAY:
+                        half_day_days += 1
+                        day_type = "leave"
+                        entries.append({
+                            "entry_id": f"hd-{cur_d.isoformat()}-{att.id}",
+                            "project": "Leave / HR",
+                            "task_category": "Half-Day Absence",
+                            "task_no": "LVE-HD",
+                            "task_title": att.override_reason or "Half-Day Attendance Recorded",
+                            "work_hours": 0.0,
+                            "work_minutes": 0,
+                            "row_type": "leave",
+                            "status": "half_day",
+                        })
+
+                    campus_mins = att.net_working_minutes or 0
+                    if campus_mins == 0 and att.punch_in_time and not att.punch_out_time and cur_d == today:
+                        campus_mins = max(0, _working_minutes(att.punch_in_time, now) - (att.total_break_minutes or 0))
+                    if campus_mins > 0:
+                        p_in_disp = att.punch_in_time.strftime("%I:%M %p") if att.punch_in_time else "09:00 AM"
+                        p_out_disp = att.punch_out_time.strftime("%I:%M %p") if att.punch_out_time else ("Active" if cur_d == today else "EOD")
+                        non_lecture_mins = campus_mins - lecture_worked_mins_today
+                        if lecture_worked_mins_today == 0 and not entries:
+                            day_work_minutes += campus_mins
+                            entries.append({
+                                "entry_id": f"att-{cur_d.isoformat()}-{att.id}",
+                                "project": dept_name_fallback,
+                                "task_category": "Campus Duty",
+                                "task_no": f"ATT-{att.id:03d}",
+                                "task_title": f"Campus Attendance · {p_in_disp} – {p_out_disp}",
+                                "work_hours": round(campus_mins / 60.0, 2),
+                                "work_minutes": campus_mins,
+                                "row_type": "work",
+                                "status": "completed",
+                            })
+                        elif non_lecture_mins >= 15:
+                            day_work_minutes += non_lecture_mins
+                            entries.append({
+                                "entry_id": f"att-{cur_d.isoformat()}-{att.id}",
+                                "project": dept_name_fallback,
+                                "task_category": "Prep & Campus Duty",
+                                "task_no": f"ATT-{att.id:03d}",
+                                "task_title": f"Academic Prep & Campus Duty ({p_in_disp} – {p_out_disp})",
+                                "work_hours": round(non_lecture_mins / 60.0, 2),
+                                "work_minutes": non_lecture_mins,
+                                "row_type": "work",
+                                "status": "completed",
+                            })
+
+                if not entries and cur_d.weekday() in (5, 6):
+                    day_type = "weekend"
+                    weekend_days += 1
+                    entries.append({
+                        "entry_id": f"wknd-{cur_d.isoformat()}",
+                        "project": "Weekend",
+                        "task_category": "Weekend",
+                        "task_no": "-",
+                        "task_title": f"Weekly Off ({cur_d.strftime('%A')})",
+                        "work_hours": 0.0,
+                        "work_minutes": 0,
+                        "row_type": "weekend",
+                        "status": "weekend",
+                    })
+
+            if entries:
+                if not include_non_working:
+                    entries = [e for e in entries if e["row_type"] not in ("weekend", "holiday")]
+                if entries:
+                    daily_total_hours = round(day_work_minutes / 60.0, 2)
+                    if day_work_minutes > 0:
+                        logged_days += 1
+                    total_work_minutes += day_work_minutes
+
+                    if daily_total_hours >= full_day_threshold:
+                        daily_status = "full"
+                    elif daily_total_hours > 0:
+                        daily_status = "partial"
+                    else:
+                        daily_status = "zero"
+
+                    day_groups.append({
+                        "date": cur_d.isoformat(),
+                        "date_formatted": cur_d.strftime("%d-%b-%Y"),
+                        "day_short": cur_d.strftime("%a"),
+                        "day_of_week": cur_d.weekday(),
+                        "day_type": day_type,
+                        "daily_total": round(daily_total_hours, 1),
+                        "daily_status": daily_status,
+                        "entries": entries,
+                    })
+
+            cur_d += timedelta(days=1)
+
+        reverse_sort = (sort_dir or "asc").lower() == "desc"
+        sort_key = (sort_by or "date").lower()
+        if sort_key == "project":
+            day_groups.sort(
+                key=lambda dg: (dg["entries"][0]["project"].lower() if dg["entries"] else "", dg["date"]),
+                reverse=reverse_sort,
+            )
+        elif sort_key == "task_category":
+            day_groups.sort(
+                key=lambda dg: (dg["entries"][0]["task_category"].lower() if dg["entries"] else "", dg["date"]),
+                reverse=reverse_sort,
+            )
+        else:
+            day_groups.sort(key=lambda dg: dg["date"], reverse=reverse_sort)
+
+        total_work_hours = round(total_work_minutes / 60.0, 1)
+        avg_hours = round(total_work_hours / logged_days, 1) if logged_days > 0 else 0.0
+        leave_days = round(on_leave_days + 0.5 * half_day_days, 1)
+        leave_holiday_hours = round((leave_days + holiday_days) * shift_span_hours, 1)
+        total_accounted_hours = round(total_work_hours + leave_holiday_hours, 1)
+
+        role_display = (
+            target_user.designation
+            or ("Visiting Faculty" if target_user.role == models.UserRole.FACULTY else target_user.role.value.replace("_", " ").title())
+        )
+        dept_role_display = f"{dept.name} · {role_display}" if dept else role_display
+
+        return {
+            "employee": {
+                "id": target_user.id,
+                "full_name": target_user.full_name,
+                "initials": _user_initials(target_user.full_name),
+                "employee_id": target_user.employee_id,
+                "company": college.name if college else "AttendEase Institution",
+                "department_role": dept_role_display,
+                "department_name": dept.name if dept else "General",
+                "designation": role_display,
+                "period_label": period_label,
+            },
+            "period": {
+                "view_mode": mode,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+                "month": cur_month,
+                "year": cur_year,
+                "period_label": period_label,
+            },
+            "summary": {
+                "total_work_hours": total_work_hours,
+                "logged_days": logged_days,
+                "avg_hours_per_day": avg_hours,
+                "leave_days": leave_days,
+                "on_leave_days": on_leave_days,
+                "half_day_days": half_day_days,
+                "missed_lectures": missed_lectures,
+                "cancelled_lectures": cancelled_lectures,
+                "completed_lectures": completed_lectures,
+                "scheduled_lectures": scheduled_lectures,
+                "holiday_days": holiday_days,
+                "holiday_labels": holiday_labels,
+                "weekend_days": weekend_days,
+                "shift_day_hours": shift_span_hours,
+                "full_day_threshold_hours": full_day_threshold,
+                "half_day_threshold_hours": half_day_threshold,
+                "leave_holiday_hours": leave_holiday_hours,
+                "total_accounted_hours": total_accounted_hours,
+            },
+            "days": day_groups,
+        }
+
+    def _timesheet_csv_response(payload: dict) -> StreamingResponse:
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([
+            "Employee Name",
+            "Employee ID",
+            "Date",
+            "Day",
+            "Course / Unit",
+            "Activity Category",
+            "Subject / Ref Code",
+            "Task Title / Work Description",
+            "Work Hours",
+            "Daily Total",
+        ])
+        emp = payload["employee"]
+        for day in payload["days"]:
+            for idx, entry in enumerate(day["entries"]):
+                writer.writerow([
+                    emp["full_name"],
+                    emp["employee_id"],
+                    day["date_formatted"],
+                    day["day_short"],
+                    entry["project"],
+                    entry["task_category"],
+                    entry["task_no"],
+                    entry["task_title"],
+                    f"{entry['work_hours']:.1f}",
+                    f"{day['daily_total']:.1f}" if idx == 0 else "",
+                ])
+        writer.writerow([
+            "", "", "", "", "", "", "",
+            "TOTAL LOGGED WORK HOURS",
+            f"{payload['summary']['total_work_hours']:.1f}",
+            f"{payload['summary']['total_work_hours']:.1f}",
+        ])
+        p = payload["period"]
+        filename = f"timesheet-{emp['employee_id']}-{p['start_date']}-to-{p['end_date']}.csv"
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    @app.get("/timesheet/mine")
+    def get_my_timesheet(
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        sort_by: str = "date",
+        sort_dir: str = "asc",
+        include_non_working: bool = True,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        return _build_timesheet_payload(
+            db=db,
+            target_user=user,
+            view_mode=view_mode,
+            target_date=target_date,
+            month=month,
+            year=year,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            include_non_working=include_non_working,
+        )
+
+    @app.get("/timesheet/mine/export")
+    def export_my_timesheet_csv(
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        sort_by: str = "date",
+        sort_dir: str = "asc",
+        include_non_working: bool = True,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        payload = _build_timesheet_payload(
+            db=db,
+            target_user=user,
+            view_mode=view_mode,
+            target_date=target_date,
+            month=month,
+            year=year,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            include_non_working=include_non_working,
+        )
+        return _timesheet_csv_response(payload)
+
+    def _resolve_admin_timesheet_target(
+        db: Session,
+        admin: models.User,
+        faculty_id: int | None,
+    ) -> tuple[models.User, list[dict]]:
+        fac_q = db.query(models.User).filter(
+            models.User.college_id == admin.college_id,
+            models.User.is_active.is_(True),
+            models.User.role.in_([models.UserRole.FACULTY, models.UserRole.STAFF, models.UserRole.HOD]),
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            fac_q = fac_q.filter(models.User.department_id == admin.department_id)
+        faculty_list = fac_q.order_by(models.User.full_name.asc()).all()
+
+        target_user = None
+        if faculty_id is not None:
+            target_user = next((f for f in faculty_list if f.id == faculty_id), None)
+            if not target_user:
+                raise HTTPException(status_code=404, detail="Faculty member not found in your scope.")
+        elif faculty_list:
+            target_user = faculty_list[0]
+        else:
+            target_user = admin
+
+        options = [
+            {
+                "id": f.id,
+                "full_name": f.full_name,
+                "employee_id": f.employee_id,
+                "department_name": f.department.name if f.department else "General",
+                "designation": f.designation or f.role.value.replace("_", " ").title(),
+            }
+            for f in faculty_list
+        ]
+        return target_user, options
+
+    @app.get("/admin/timesheet")
+    def get_admin_faculty_timesheet(
+        faculty_id: int | None = None,
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        sort_by: str = "date",
+        sort_dir: str = "asc",
+        include_non_working: bool = True,
+        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
+        db: Session = Depends(get_db),
+    ):
+        target_user, faculty_options = _resolve_admin_timesheet_target(db, admin, faculty_id)
+        payload = _build_timesheet_payload(
+            db=db,
+            target_user=target_user,
+            view_mode=view_mode,
+            target_date=target_date,
+            month=month,
+            year=year,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            include_non_working=include_non_working,
+        )
+        payload["faculty_options"] = faculty_options
+        return payload
+
+    @app.get("/admin/timesheet/export")
+    def export_admin_faculty_timesheet_csv(
+        faculty_id: int | None = None,
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        sort_by: str = "date",
+        sort_dir: str = "asc",
+        include_non_working: bool = True,
+        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
+        db: Session = Depends(get_db),
+    ):
+        target_user, _ = _resolve_admin_timesheet_target(db, admin, faculty_id)
+        payload = _build_timesheet_payload(
+            db=db,
+            target_user=target_user,
+            view_mode=view_mode,
+            target_date=target_date,
+            month=month,
+            year=year,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            include_non_working=include_non_working,
+        )
+        return _timesheet_csv_response(payload)
 
     @app.get("/timetable/mine")
     def my_timetable(

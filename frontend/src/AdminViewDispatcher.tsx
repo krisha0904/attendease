@@ -22,6 +22,7 @@ import { AuditLogsPage } from './AuditLogsPage'
 import { LoginMonitoringPage } from './LoginMonitoringPage'
 import { BackupRestorePage } from './BackupRestorePage'
 import { ImportExportPage } from './ImportExportPage'
+import { TimesheetPage } from './TimesheetPage'
 
 interface AdminViewProps {
   page: string
@@ -91,6 +92,9 @@ export function AdminViewDispatcher({
 
     case 'notifications':
       return <NotificationHubPage />
+
+    case 'timesheet':
+      return <TimesheetPage isAdmin />
 
     case 'reports':
     case 'attendance_reports':

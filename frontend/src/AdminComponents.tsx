@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import {
   Activity, ArrowDownToLine, Bell, BookOpen, Building2, Calendar, CalendarDays,
   ChevronDown, ChevronRight, ClipboardCheck, Clock3, CreditCard,
-  Database, FileEdit, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
+  Database, FileEdit, FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
   Palmtree, School, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
   UserCheck, UserPlus, Users
 } from 'lucide-react'
@@ -71,6 +71,7 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     id: 'reports_finance',
     title: 'Reports & Finance',
     items: [
+      { key: 'timesheet', label: 'Faculty Timesheet', icon: FileSpreadsheet },
       { key: 'reports', label: 'Attendance & Payroll Audit Report', icon: Activity },
       { key: 'workload_payment', label: 'Workload & Payment Summary', icon: CreditCard },
       { key: 'import_export', label: 'Import & Export', icon: ArrowDownToLine },
