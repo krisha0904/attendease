@@ -6,7 +6,7 @@ const USER_KEY = 'attendease_user'
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
-  timeout: 30_000,
+  timeout: 65_000,
 })
 
 export function saveTokens(accessToken: string, refreshToken: string) {

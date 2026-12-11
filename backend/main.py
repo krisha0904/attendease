@@ -12,6 +12,7 @@ from typing import Callable, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -806,10 +807,52 @@ def _hash_refresh_token(token: str) -> str:
 
 
 def _send_otp_email(recipient: str, otp: str, validity_minutes: int = 5) -> None:
+    subject = "Your AttendEase verification code"
+    body = (
+        f"Your verification code is: {otp}\n\n"
+        f"This code will expire in {validity_minutes} minutes.\n"
+        "If you did not request this, please ignore this email."
+    )
+    sender = os.getenv("SMTP_FROM") or os.getenv("SMTP_USERNAME") or os.getenv("BREVO_SENDER_EMAIL")
+
+    brevo_api_key = os.getenv("BREVO_API_KEY", "").strip()
+    if brevo_api_key:
+        if not sender:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Email delivery is not configured. Please set SMTP_FROM or BREVO_SENDER_EMAIL.",
+            )
+        try:
+            response = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "api-key": brevo_api_key,
+                    "accept": "application/json",
+                    "content-type": "application/json",
+                },
+                json={
+                    "sender": {"name": "AttendEase", "email": sender},
+                    "to": [{"email": recipient}],
+                    "subject": subject,
+                    "textContent": body,
+                },
+                timeout=15.0,
+            )
+            if response.status_code >= 400:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"Email delivery failed (Brevo {response.status_code}): {response.text}",
+                )
+            return
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Email delivery failed: {exc}",
+            ) from exc
+
     host = os.getenv("SMTP_HOST")
     username = os.getenv("SMTP_USERNAME")
     password = os.getenv("SMTP_PASSWORD")
-    sender = os.getenv("SMTP_FROM") or username
     port = int(os.getenv("SMTP_PORT", "587"))
 
     if not host or not username or not password or not sender:
@@ -819,12 +862,10 @@ def _send_otp_email(recipient: str, otp: str, validity_minutes: int = 5) -> None
         )
 
     message = EmailMessage()
-    message["Subject"] = "Your AttendEase verification code"
+    message["Subject"] = subject
     message["From"] = sender
     message["To"] = recipient
-    message.set_content(
-        f"Your verification code is: {otp}\n\nThis code will expire in {validity_minutes} minutes.\nIf you did not request this, please ignore this email."
-    )
+    message.set_content(body)
 
     try:
         with smtplib.SMTP(host, port, timeout=15) as server:
