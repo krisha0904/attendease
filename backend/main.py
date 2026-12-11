@@ -27,7 +27,12 @@ from sqlalchemy.orm import Session
 import models
 import face_service
 import liveness_service
-from timesheet_export import build_timesheet_pdf, build_timesheet_xlsx
+from timesheet_export import (
+    build_admin_timesheet_summary_pdf,
+    build_admin_timesheet_summary_xlsx,
+    build_timesheet_pdf,
+    build_timesheet_xlsx,
+)
 from password_service import hash_password, verify_password
 from database import Base, engine, get_db
 
@@ -595,6 +600,7 @@ class AttendanceActionRequest(BaseModel):
     challenge_token: str | None = Field(default=None, min_length=32, max_length=100)
     frames: list[str] | None = Field(default=None, min_length=4, max_length=12)
     face_image_base64: str | None = Field(default=None, min_length=100, max_length=7_000_000)
+    face_proof_token: str | None = Field(default=None, min_length=20, max_length=2000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     accuracy: float | None = Field(default=None, gt=0, le=5000)
@@ -622,6 +628,7 @@ class LectureAttendanceActionRequest(BaseModel):
     challenge_token: str | None = Field(default=None, min_length=32, max_length=100)
     frames: list[str] | None = Field(default=None, min_length=4, max_length=12)
     face_image_base64: str | None = Field(default=None, min_length=100, max_length=7_000_000)
+    face_proof_token: str | None = Field(default=None, min_length=20, max_length=2000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     accuracy: float | None = Field(default=None, gt=0, le=5000)
@@ -634,6 +641,27 @@ class LectureAttendanceActionRequest(BaseModel):
             if self.face_image_base64 and self.face_image_base64 not in self.frames:
                 raise ValueError("The face image must be one of the liveness frames.")
         return self
+
+
+class FaceStepVerifyRequest(BaseModel):
+    action: Literal["punch_in", "punch_out", "lecture_punch_in", "lecture_punch_out", "break_start", "break_end"]
+    challenge_token: str = Field(min_length=32, max_length=100)
+    frames: list[str] = Field(min_length=4, max_length=12)
+    face_image_base64: str = Field(min_length=100, max_length=7_000_000)
+
+    @model_validator(mode="after")
+    def validate_frames_in_step(self):
+        _validate_capture_frames(self.frames)
+        if self.face_image_base64 not in self.frames:
+            raise ValueError("The face image must be one of the liveness frames.")
+        return self
+
+
+class LocationCheckRequest(BaseModel):
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    accuracy: float | None = Field(default=None, gt=0, le=5000)
+    action: str = Field(default="punch_in")
 
 
 class LocationUpdate(BaseModel):
@@ -1254,12 +1282,71 @@ def _verify_face(
     return True, score, liveness_score, current_embedding
 
 
-def _verify_location(
+def _make_face_proof_token(user: models.User, action: str) -> str:
+    now = _utcnow()
+    claims = {
+        "sub": str(user.id),
+        "college_id": user.college_id,
+        "action": action,
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+        "type": "face_proof",
+    }
+    return jwt.encode(claims, _secret_key(), algorithm=JWT_ALGORITHM)
+
+
+def _verify_face_proof_token(user: models.User, action: str, token: str) -> bool:
+    try:
+        claims = jwt.decode(token, _secret_key(), algorithms=[JWT_ALGORITHM])
+    except JWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Face verification session expired. Please verify your face again.",
+        ) from exc
+    if claims.get("type") != "face_proof":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid face verification token.")
+    if str(claims.get("sub")) != str(user.id) or claims.get("college_id") != user.college_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Face verification token does not match current user.")
+    tok_action = str(claims.get("action") or "")
+    allowed_actions = {action, f"lecture_{action}", action.replace("lecture_", "")}
+    if tok_action not in allowed_actions:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Face verification token was issued for a different action.")
+    return True
+
+
+def _verify_face_or_proof(
     db: Session,
     user: models.User,
     action: str,
-    payload: AttendanceActionRequest,
-) -> tuple[float, models.CollegeLocation]:
+    payload: AttendanceActionRequest | LectureAttendanceActionRequest,
+    request: Request,
+) -> bool:
+    if getattr(payload, "face_proof_token", None):
+        return _verify_face_proof_token(user, action, payload.face_proof_token)
+    if not payload.challenge_token or not payload.frames or not payload.face_image_base64:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A complete live face verification is required for this attendance action.",
+        )
+    verified, _, _, _ = _verify_face(
+        db,
+        user,
+        action,
+        payload.challenge_token,
+        payload.frames,
+        payload.face_image_base64,
+        request,
+    )
+    return verified
+
+
+def _evaluate_location(
+    db: Session,
+    user: models.User,
+    latitude: float | None,
+    longitude: float | None,
+    accuracy: float | None,
+) -> dict:
     location = (
         db.query(models.CollegeLocation)
         .filter(
@@ -1276,19 +1363,33 @@ def _verify_location(
 
     failure = None
     distance = None
-    if payload.latitude is None or payload.longitude is None or payload.accuracy is None:
+    if latitude is None or longitude is None or accuracy is None:
         failure = "location_required"
-    elif payload.accuracy > location.min_gps_accuracy:
-        failure = "gps_accuracy_too_low"
     else:
-        distance = _haversine_m(
-            payload.latitude,
-            payload.longitude,
-            location.latitude,
-            location.longitude,
-        )
-        if distance + payload.accuracy > location.geofence_radius:
+        distance = _haversine_m(latitude, longitude, location.latitude, location.longitude)
+        if accuracy > location.min_gps_accuracy:
+            failure = "gps_accuracy_too_low"
+        elif distance + accuracy > location.geofence_radius:
             failure = "outside_geofence"
+
+    return {
+        "location": location,
+        "distance": distance,
+        "failure": failure,
+    }
+
+
+def _verify_location(
+    db: Session,
+    user: models.User,
+    action: str,
+    payload: AttendanceActionRequest,
+) -> tuple[float, models.CollegeLocation]:
+    eval_res = _evaluate_location(db, user, payload.latitude, payload.longitude, payload.accuracy)
+    location: models.CollegeLocation = eval_res["location"]
+    distance: float | None = eval_res["distance"]
+    failure: str | None = eval_res["failure"]
+
     db.add(
         models.LocationVerificationLog(
             user_id=user.id,
@@ -1305,9 +1406,15 @@ def _verify_location(
     )
     db.commit()
     if failure:
+        if failure == "location_required":
+            detail = "Location verification failed: GPS coordinates are required."
+        elif failure == "gps_accuracy_too_low":
+            detail = f"Location verification failed: GPS accuracy ({round(payload.accuracy or 0, 1)}m) exceeds limit ({int(location.min_gps_accuracy)}m)."
+        else:
+            detail = f"Location verification failed: you are {round(distance or 0)}m from {location.name} (allowed radius: {int(location.geofence_radius)}m)."
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Location verification failed.",
+            detail=detail,
         )
     return distance, location
 
@@ -1625,14 +1732,21 @@ def _announcement_payload(a: models.Announcement) -> dict:
     }
 
 
-def _lecture_attendance_payload(record: models.LectureAttendanceRecord) -> dict:
+def _lecture_attendance_payload(record: models.LectureAttendanceRecord, subject: str | None = None) -> dict:
+    worked_minutes = (
+        _working_minutes(record.punch_in_time, record.punch_out_time)
+        if record.punch_in_time and record.punch_out_time
+        else 0
+    )
     return {
         "id": record.id,
         "source_type": "weekly" if record.weekly_lecture_id is not None else "additional",
         "schedule_id": record.weekly_lecture_id or record.additional_lecture_request_id,
         "lecture_date": record.lecture_date,
+        "subject": subject,
         "punch_in_time": record.punch_in_time,
         "punch_out_time": record.punch_out_time,
+        "worked_minutes": worked_minutes,
         "status": "completed" if record.punch_out_time else "in_progress",
         "punch_in_face_verified": bool(record.punch_in_face_verified),
         "punch_out_face_verified": bool(record.punch_out_face_verified),
@@ -2907,6 +3021,72 @@ def create_app() -> FastAPI:
             "frame_count": {"minimum": 4, "maximum": 12},
         }
 
+    @app.post("/biometrics/verify-face-step")
+    def verify_face_step(
+        payload: FaceStepVerifyRequest,
+        request: Request,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        _, sim_score, liveness_score, _ = _verify_face(
+            db,
+            user,
+            payload.action,
+            payload.challenge_token,
+            payload.frames,
+            payload.face_image_base64,
+            request,
+        )
+        return {
+            "verified": True,
+            "similarity_score": round(float(sim_score), 4),
+            "liveness_score": round(float(liveness_score), 4) if liveness_score is not None else None,
+            "face_proof_token": _make_face_proof_token(user, payload.action),
+        }
+
+    @app.post("/attendance/location-check")
+    def check_attendance_location(
+        payload: LocationCheckRequest,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        policy = _active_policy(db, user.college_id)
+        gps_required = (
+            bool(getattr(policy, f"require_gps_for_{payload.action}", True))
+            if policy and payload.action in ("punch_in", "punch_out", "break_start", "break_end")
+            else bool(getattr(policy, "require_gps_for_punch_in", True)) if policy else True
+        )
+        eval_res = _evaluate_location(db, user, payload.latitude, payload.longitude, payload.accuracy)
+        location: models.CollegeLocation = eval_res["location"]
+        distance: float | None = eval_res["distance"]
+        failure: str | None = eval_res["failure"]
+
+        within_range = distance is not None and payload.accuracy is not None and (distance + payload.accuracy <= location.geofence_radius)
+        accuracy_ok = payload.accuracy is not None and payload.accuracy <= location.min_gps_accuracy
+
+        reason_msg = None
+        if failure == "location_required":
+            reason_msg = "GPS coordinates are required to confirm campus range."
+        elif failure == "gps_accuracy_too_low":
+            reason_msg = f"GPS accuracy ({round(payload.accuracy or 0, 1)} m) exceeds maximum allowed ({int(location.min_gps_accuracy)} m)."
+        elif failure == "outside_geofence":
+            reason_msg = f"You are {round(distance or 0)} m from {location.name} (allowed radius: {int(location.geofence_radius)} m)."
+
+        return {
+            "campus_name": location.name,
+            "campus_latitude": location.latitude,
+            "campus_longitude": location.longitude,
+            "geofence_radius": location.geofence_radius,
+            "min_gps_accuracy": location.min_gps_accuracy,
+            "distance_m": round(distance, 1) if distance is not None else None,
+            "accuracy_m": round(payload.accuracy, 2) if payload.accuracy is not None else None,
+            "within_range": within_range,
+            "accuracy_ok": accuracy_ok,
+            "location_verified": failure is None,
+            "gps_required": gps_required,
+            "failure_reason": reason_msg,
+        }
+
     @app.post("/biometrics/enroll", status_code=status.HTTP_202_ACCEPTED)
     def submit_biometric_enrollment(
         payload: BiometricEnrollmentRequest,
@@ -4063,13 +4243,22 @@ def create_app() -> FastAPI:
         db: Session = Depends(get_db),
     ):
         policy = _active_policy(db, user.college_id)
+        campus_loc = (
+            db.query(models.CollegeLocation)
+            .filter(models.CollegeLocation.college_id == user.college_id, models.CollegeLocation.is_active.is_(True))
+            .first()
+        )
         return {
-            "require_face_for_punch_in": True,
-            "require_face_for_punch_out": True,
+            "require_face_for_punch_in": policy.require_face_for_punch_in if policy else True,
+            "require_face_for_punch_out": policy.require_face_for_punch_out if policy else True,
             "require_face_for_breaks": policy.require_face_for_breaks if policy else False,
-            "require_gps_for_punch_in": False,
-            "require_gps_for_punch_out": False,
+            "require_gps_for_punch_in": policy.require_gps_for_punch_in if policy else True,
+            "require_gps_for_punch_out": policy.require_gps_for_punch_out if policy else True,
             "require_gps_for_breaks": policy.require_gps_for_breaks if policy else False,
+            "campus_name": campus_loc.name if campus_loc else "Campus",
+            "campus_latitude": campus_loc.latitude if campus_loc else None,
+            "campus_longitude": campus_loc.longitude if campus_loc else None,
+            "geofence_radius": campus_loc.geofence_radius if campus_loc else 100.0,
         }
 
     @app.post("/attendance/{action}")
@@ -4105,27 +4294,26 @@ def create_app() -> FastAPI:
         face_required = action in ("punch_in", "punch_out") or (
             action in ("break_start", "break_end") and policy is not None and policy.require_face_for_breaks
         )
-        face_provided = payload.challenge_token is not None
+        face_provided = payload.challenge_token is not None or payload.face_proof_token is not None
         if face_required and not face_provided:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A live face verification is required for this attendance action.",
             )
         if face_provided:
-            if payload.frames is None or payload.face_image_base64 is None:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="A complete live face verification is required for this attendance action.",
-                )
-            face_verified, _, _, _ = _verify_face(
-                db,
-                user,
-                action,
-                payload.challenge_token,
-                payload.frames,
-                payload.face_image_base64,
-                request,
+            face_verified = _verify_face_or_proof(db, user, action, payload, request)
+
+        gps_required = bool(
+            policy is not None
+            and (
+                (action == "punch_in" and policy.require_gps_for_punch_in)
+                or (action == "punch_out" and policy.require_gps_for_punch_out)
+                or (action in ("break_start", "break_end") and policy.require_gps_for_breaks)
             )
+        )
+        if gps_required or (payload.latitude is not None and payload.longitude is not None):
+            distance_m, _ = _verify_location(db, user, action, payload)
+            gps_verified = True
 
         now = _attendance_now()
         today = now.date()
@@ -6055,6 +6243,231 @@ def create_app() -> FastAPI:
         )
         return _timesheet_export_response(payload, format)
 
+    def _build_admin_timesheet_summary(
+        db: Session,
+        admin: models.User,
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        search: str | None = None,
+        sort_by: str = "faculty",
+        sort_dir: str = "asc",
+    ) -> dict:
+        now = _attendance_now()
+        mode = (view_mode or "month").lower()
+        if mode not in ("daily", "weekly", "month"):
+            mode = "month"
+        start_date, end_date, period_label, cur_month, cur_year = _timesheet_date_range(
+            mode, target_date, month, year, now
+        )
+
+        fac_q = db.query(models.User).filter(
+            models.User.college_id == admin.college_id,
+            models.User.is_active.is_(True),
+            models.User.role.in_([models.UserRole.FACULTY, models.UserRole.STAFF, models.UserRole.HOD]),
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            fac_q = fac_q.filter(models.User.department_id == admin.department_id)
+        faculty_list = fac_q.order_by(models.User.full_name.asc()).all()
+
+        if search:
+            term = search.strip().lower()
+            faculty_list = [
+                f for f in faculty_list
+                if term in (f.full_name or "").lower()
+                or term in (f.employee_id or "").lower()
+                or term in ((f.department.name if f.department else "") or "").lower()
+            ]
+
+        holiday_dates = {
+            h.date
+            for h in db.query(models.Holiday)
+            .filter(
+                models.Holiday.college_id == admin.college_id,
+                models.Holiday.date >= start_date,
+                models.Holiday.date <= end_date,
+            )
+            .all()
+        }
+        working_days = 0
+        d_iter = start_date
+        while d_iter <= end_date:
+            if d_iter.weekday() < 5 and d_iter not in holiday_dates:
+                working_days += 1
+            d_iter += timedelta(days=1)
+
+        items: list[dict] = []
+        tot_work_hours = 0.0
+        tot_leave_days = 0.0
+        tot_holiday_days = 0
+        tot_accounted_hours = 0.0
+        tot_days_worked = 0
+        tot_working_days = 0
+        tot_tasks_logged = 0
+
+        for fac in faculty_list:
+            fac_payload = _build_timesheet_payload(
+                db=db,
+                target_user=fac,
+                view_mode=mode,
+                target_date=target_date,
+                month=month,
+                year=year,
+                sort_by="date",
+                sort_dir="asc",
+                include_non_working=True,
+            )
+            s = fac_payload["summary"]
+            days_list = fac_payload["days"]
+
+            tasks_logged = 0
+            last_log_iso = ""
+            last_log_disp = "—"
+            for d_grp in days_list:
+                for entry in d_grp["entries"]:
+                    if entry["row_type"] == "work":
+                        tasks_logged += 1
+                if d_grp["daily_total"] > 0:
+                    last_log_iso = d_grp["date"]
+                    try:
+                        last_log_disp = datetime.strptime(last_log_iso, "%Y-%m-%d").strftime("%d %b")
+                    except Exception:
+                        last_log_disp = d_grp["date_formatted"]
+
+            dept_name = fac.department.name if fac.department else "General"
+            items.append({
+                "faculty_id": fac.id,
+                "full_name": fac.full_name,
+                "employee_id": fac.employee_id,
+                "department_name": dept_name,
+                "designation": fac_payload["employee"]["designation"],
+                "work_hours": s["total_work_hours"],
+                "leave_days": s["leave_days"],
+                "holidays": s["holiday_days"],
+                "accounted_hours": s["total_accounted_hours"],
+                "days_worked": s["logged_days"],
+                "working_days": working_days,
+                "avg_hours_per_day": s["avg_hours_per_day"],
+                "tasks_logged": tasks_logged,
+                "last_log_date": last_log_disp,
+                "last_log_iso": last_log_iso,
+            })
+
+            tot_work_hours += s["total_work_hours"]
+            tot_leave_days += s["leave_days"]
+            tot_holiday_days += s["holiday_days"]
+            tot_accounted_hours += s["total_accounted_hours"]
+            tot_days_worked += s["logged_days"]
+            tot_working_days += working_days
+            tot_tasks_logged += tasks_logged
+
+        rev = (sort_dir or "asc").lower() == "desc"
+        key_name = (sort_by or "faculty").lower()
+        sort_extractors = {
+            "faculty": lambda x: x["full_name"].lower(),
+            "department": lambda x: x["department_name"].lower(),
+            "work_hours": lambda x: x["work_hours"],
+            "leave_days": lambda x: x["leave_days"],
+            "holidays": lambda x: x["holidays"],
+            "accounted_hours": lambda x: x["accounted_hours"],
+            "days_worked": lambda x: x["days_worked"],
+            "avg_hours_per_day": lambda x: x["avg_hours_per_day"],
+            "tasks_logged": lambda x: x["tasks_logged"],
+            "last_log_date": lambda x: x["last_log_iso"],
+        }
+        items.sort(key=sort_extractors.get(key_name, sort_extractors["faculty"]), reverse=rev)
+
+        overall_avg = round(tot_work_hours / tot_days_worked, 1) if tot_days_worked > 0 else 0.0
+
+        return {
+            "period": {
+                "view_mode": mode,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+                "month": cur_month,
+                "year": cur_year,
+                "period_label": period_label,
+            },
+            "summary": {
+                "faculty_count": len(items),
+                "total_work_hours": round(tot_work_hours, 1),
+                "total_leave_days": round(tot_leave_days, 1),
+                "total_holiday_days": tot_holiday_days,
+                "total_accounted_hours": round(tot_accounted_hours, 1),
+                "total_days_worked": tot_days_worked,
+                "total_working_days": tot_working_days,
+                "overall_avg_hours_per_day": overall_avg,
+                "total_tasks_logged": tot_tasks_logged,
+            },
+            "items": items,
+        }
+
+    @app.get("/admin/timesheet/summary")
+    def get_admin_timesheet_summary(
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        search: str | None = None,
+        sort_by: str = "faculty",
+        sort_dir: str = "asc",
+        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
+        db: Session = Depends(get_db),
+    ):
+        return _build_admin_timesheet_summary(
+            db=db,
+            admin=admin,
+            view_mode=view_mode,
+            target_date=target_date,
+            month=month,
+            year=year,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        )
+
+    @app.get("/admin/timesheet/summary/export")
+    def export_admin_timesheet_summary(
+        format: str = "xlsx",
+        view_mode: str = "month",
+        target_date: date | None = None,
+        month: int | None = None,
+        year: int | None = None,
+        search: str | None = None,
+        sort_by: str = "faculty",
+        sort_dir: str = "asc",
+        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
+        db: Session = Depends(get_db),
+    ):
+        payload = _build_admin_timesheet_summary(
+            db=db,
+            admin=admin,
+            view_mode=view_mode,
+            target_date=target_date,
+            month=month,
+            year=year,
+            search=search,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        )
+        fmt = (format or "xlsx").lower().strip()
+        p = payload["period"]
+        base_name = f"faculty-timesheet-summary-{p['start_date']}-to-{p['end_date']}"
+        if fmt == "pdf":
+            pdf_bytes = build_admin_timesheet_summary_pdf(payload)
+            return StreamingResponse(
+                io.BytesIO(pdf_bytes),
+                media_type="application/pdf",
+                headers={"Content-Disposition": f'attachment; filename="{base_name}.pdf"'},
+            )
+        xlsx_bytes = build_admin_timesheet_summary_xlsx(payload)
+        return StreamingResponse(
+            io.BytesIO(xlsx_bytes),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.xlsx"'},
+        )
+
     @app.get("/timetable/mine")
     def my_timetable(
         user: models.User = Depends(get_current_user),
@@ -6445,7 +6858,10 @@ def create_app() -> FastAPI:
         if payload.source_type == "weekly":
             lecture = db.query(models.WeeklyLecture).filter(
                 models.WeeklyLecture.id == payload.schedule_id,
-                models.WeeklyLecture.user_id == user.id,
+                or_(
+                    models.WeeklyLecture.user_id == user.id,
+                    models.WeeklyLecture.substitute_faculty_id == user.id,
+                ),
                 models.WeeklyLecture.college_id == user.college_id,
                 models.WeeklyLecture.is_active.is_(True),
                 or_(
@@ -6547,20 +6963,10 @@ def create_app() -> FastAPI:
             )
             _verify_location(db, user, f"lecture_{action}", temp_loc_req)
 
-        # Face Biometric Verification if required or frames supplied
+        # Face Biometric Verification if required or frames/proof supplied
         face_verified = False
-        if _policy_requires(policy, action, "face") or (payload.frames and payload.face_image_base64):
-            if not payload.challenge_token or not payload.frames or not payload.face_image_base64:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Face biometric capture is required by college attendance policy.")
-            face_verified, _, _, _ = _verify_face(
-                db,
-                user,
-                action,
-                payload.challenge_token,
-                payload.frames,
-                payload.face_image_base64,
-                request,
-            )
+        if _policy_requires(policy, action, "face") or payload.face_proof_token or (payload.frames and payload.face_image_base64):
+            face_verified = _verify_face_or_proof(db, user, action, payload, request)
         else:
             face_verified = bool(user.face_enrolled)
 
@@ -6603,7 +7009,7 @@ def create_app() -> FastAPI:
                 detail="Lecture attendance conflicts with another request; refresh and try again.",
             ) from exc
         db.refresh(record)
-        return _lecture_attendance_payload(record)
+        return _lecture_attendance_payload(record, subject=lecture.subject)
 
     @app.post("/faculty/lectures/{source_type}/{schedule_id}/attendance")
     def perform_faculty_lecture_attendance_alias(

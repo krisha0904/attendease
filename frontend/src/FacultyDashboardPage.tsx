@@ -20,7 +20,8 @@ import {
   X,
 } from 'lucide-react'
 import { api, errorMessage } from './api'
-import { CaptureDialog, getLocation, type User } from './App'
+import { type User } from './App'
+import { PunchVerificationModal, type PunchSuccessResult } from './PunchVerificationModal'
 
 interface FacultyProfile {
   id: number
@@ -165,9 +166,11 @@ interface FacultyDashboardData {
   announcements: Announcement[]
 }
 
-interface Challenge {
-  challenge_token: string
-  instruction: string
+interface PolicyFlags {
+  require_face_for_punch_in: boolean
+  require_face_for_punch_out: boolean
+  require_gps_for_punch_in: boolean
+  require_gps_for_punch_out: boolean
 }
 
 interface FacultyDashboardPageProps {
@@ -196,8 +199,12 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
     action: 'punch_in' | 'punch_out'
     lecture: LectureItem
   } | null>(null)
-  const [challenge, setChallenge] = useState<Challenge | null>(null)
-  const [punchBusy, setPunchBusy] = useState<boolean>(false)
+  const [policyFlags, setPolicyFlags] = useState<PolicyFlags>({
+    require_face_for_punch_in: true,
+    require_face_for_punch_out: true,
+    require_gps_for_punch_in: true,
+    require_gps_for_punch_out: true,
+  })
   const [punchError, setPunchError] = useState<string | null>(null)
 
   const loadDashboard = async () => {
@@ -216,6 +223,12 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
 
   useEffect(() => {
     loadDashboard()
+    api
+      .get<PolicyFlags>('/attendance/policy')
+      .then((res) => setPolicyFlags(res.data))
+      .catch(() => {
+        // Keep secure defaults if policy lookup fails
+      })
     const timer = setInterval(loadDashboard, 30000)
     return () => clearInterval(timer)
   }, [])
@@ -235,66 +248,54 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
     }
   }
 
-  // Trigger Face & GPS Punch-In / Punch-Out
-  const initiateLecturePunch = async (lecture: LectureItem, action: 'punch_in' | 'punch_out') => {
+  // Trigger 3-step Face & GPS Punch-In / Punch-Out
+  const initiateLecturePunch = (lecture: LectureItem, action: 'punch_in' | 'punch_out') => {
     setPunchError(null)
     setActionMsg(null)
     setActivePunch({ action, lecture })
-    try {
-      const res = await api.post<Challenge>('/biometrics/challenge', {
-        action: `lecture_${action}`,
-      })
-      setChallenge(res.data)
-    } catch (err) {
-      setPunchError(errorMessage(err))
-      setActivePunch(null)
-    }
   }
 
-  // Complete Biometric Capture and Send to Server with GPS verification
-  const handleCaptureComplete = async (frames: string[]) => {
-    if (!activePunch || !challenge) return
-    setPunchBusy(true)
-    setPunchError(null)
+  // Submit verified Face + GPS payload to backend
+  const handlePunchSubmit = async (payload: {
+    face_proof_token?: string
+    latitude?: number
+    longitude?: number
+    accuracy?: number
+    idempotency_key: string
+  }): Promise<PunchSuccessResult> => {
+    if (!activePunch) {
+      throw new Error('No active lecture selected.')
+    }
+    const nowLocal = new Date()
+    const todayStr = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`
+    const { data: resp } = await api.post<{
+      punch_in_time: string | null
+      punch_out_time: string | null
+      worked_minutes?: number
+      punch_in_face_verified?: boolean
+      punch_out_face_verified?: boolean
+    }>(`/lecture-attendance/${activePunch.action}`, {
+      source_type: activePunch.lecture.source_type,
+      schedule_id: activePunch.lecture.schedule_id,
+      lecture_date: todayStr,
+      face_proof_token: payload.face_proof_token,
+      latitude: payload.latitude,
+      longitude: payload.longitude,
+      accuracy: payload.accuracy,
+      idempotency_key: payload.idempotency_key,
+    })
 
-    try {
-      let locationData = { latitude: 23.0225, longitude: 72.5714, accuracy: 15.0 }
-      try {
-        const loc = await getLocation()
-        locationData = {
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-          accuracy: loc.accuracy,
-        }
-      } catch (locErr) {
-        console.warn('GPS prompt fallback used', locErr)
-      }
-
-      const todayStr = new Date().toISOString().split('T')[0]
-      await api.post(`/lecture-attendance/${activePunch.action}`, {
-        source_type: activePunch.lecture.source_type,
-        schedule_id: activePunch.lecture.schedule_id,
-        lecture_date: todayStr,
-        challenge_token: challenge.challenge_token,
-        frames,
-        face_image_base64: frames[frames.length - 1],
-        latitude: locationData.latitude,
-        longitude: locationData.longitude,
-        accuracy: locationData.accuracy,
-        idempotency_key: crypto.randomUUID(),
-      })
-
-      setActionMsg(
-        `✓ Biometric ${activePunch.action === 'punch_in' ? 'Punch-In' : 'Punch-Out'} recorded successfully for ${activePunch.lecture.subject}!`
-      )
-      setActivePunch(null)
-      setChallenge(null)
-      await loadDashboard()
-      setTimeout(() => setActionMsg(null), 5000)
-    } catch (err) {
-      setPunchError(errorMessage(err))
-    } finally {
-      setPunchBusy(false)
+    return {
+      action: activePunch.action,
+      subjectLabel: activePunch.lecture.subject,
+      punch_in_time: resp.punch_in_time,
+      punch_out_time: resp.punch_out_time,
+      worked_minutes: resp.worked_minutes,
+      face_verified:
+        activePunch.action === 'punch_in'
+          ? resp.punch_in_face_verified ?? true
+          : resp.punch_out_face_verified ?? true,
+      gps_verified: payload.latitude !== undefined && payload.longitude !== undefined,
     }
   }
 
@@ -1063,21 +1064,36 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
         })()}
       </section>
 
-      {/* Biometric Face Capture & GPS Verification Modal */}
-      {activePunch && challenge && (
-        <CaptureDialog
-          title={`Faculty Biometric Verification · ${activePunch.action === 'punch_in' ? 'Punch In' : 'Punch Out'}`}
-          instruction={challenge.instruction || 'Look directly into camera to verify identity'}
-          captureLabel={activePunch.action === 'punch_in' ? 'Confirm Punch In' : 'Confirm Punch Out'}
-          consent={true}
-          onConsentChange={() => { }}
-          busy={punchBusy}
+      {/* 3-Step Face -> Location -> Success Verification Modal */}
+      {activePunch && (
+        <PunchVerificationModal
+          userFullName={f?.full_name || user.full_name}
+          action={activePunch.action}
+          mode="lecture"
+          subjectLabel={activePunch.lecture.subject}
+          requireFace={
+            activePunch.action === 'punch_in'
+              ? policyFlags.require_face_for_punch_in
+              : policyFlags.require_face_for_punch_out
+          }
+          requireGps={
+            activePunch.action === 'punch_in'
+              ? policyFlags.require_gps_for_punch_in
+              : policyFlags.require_gps_for_punch_out
+          }
           onCancel={() => {
             setActivePunch(null)
-            setChallenge(null)
             setPunchError(null)
           }}
-          onCapture={handleCaptureComplete}
+          onSubmitPunch={handlePunchSubmit}
+          onComplete={(res) => {
+            setActionMsg(
+              `✓ ${res.action === 'punch_in' ? 'Punched In' : 'Punched Out'} successfully for ${activePunch.lecture.subject}!`
+            )
+            setActivePunch(null)
+            void loadDashboard()
+            setTimeout(() => setActionMsg(null), 5000)
+          }}
         />
       )}
 

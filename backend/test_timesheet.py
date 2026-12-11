@@ -348,6 +348,41 @@ def test_faculty_and_admin_timesheet_endpoints(client):
     assert adm_pdf.status_code == 200
     assert adm_pdf.content.startswith(b"%PDF-1.4")
 
-    # Non-admin cannot access /admin/timesheet
+    # 6. Admin all-faculties summary + exports
+    sum_res = test_client.get(
+        "/admin/timesheet/summary",
+        params={"view_mode": "month", "month": 11, "year": 2026},
+        headers=admin_headers,
+    )
+    assert sum_res.status_code == 200
+    sum_data = sum_res.json()
+    assert sum_data["summary"]["faculty_count"] == 1
+    assert sum_data["summary"]["total_work_hours"] == 10.0
+    assert sum_data["items"][0]["faculty_id"] == faculty_id
+    assert sum_data["items"][0]["tasks_logged"] == 3
+    assert sum_data["items"][0]["last_log_date"] == "03 Nov"
+
+    sum_xlsx = test_client.get(
+        "/admin/timesheet/summary/export",
+        params={"format": "xlsx", "view_mode": "month", "month": 11, "year": 2026},
+        headers=admin_headers,
+    )
+    assert sum_xlsx.status_code == 200
+    assert "spreadsheetml.sheet" in sum_xlsx.headers["content-type"]
+    with zipfile.ZipFile(io.BytesIO(sum_xlsx.content)) as zf:
+        assert "xl/worksheets/sheet1.xml" in zf.namelist()
+        assert "VF-1042" in zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+    sum_pdf = test_client.get(
+        "/admin/timesheet/summary/export",
+        params={"format": "pdf", "view_mode": "month", "month": 11, "year": 2026},
+        headers=admin_headers,
+    )
+    assert sum_pdf.status_code == 200
+    assert sum_pdf.content.startswith(b"%PDF-1.4")
+    assert sum_pdf.content.rstrip().endswith(b"%%EOF")
+
+    # Non-admin cannot access /admin/timesheet or /admin/timesheet/summary
     forbidden_res = test_client.get("/admin/timesheet", headers=fac_headers)
     assert forbidden_res.status_code == 403
+    assert test_client.get("/admin/timesheet/summary", headers=fac_headers).status_code == 403

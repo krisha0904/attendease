@@ -32,152 +32,22 @@ def _xlsx_num_cell(ref: str, value: float, style: int) -> str:
     return f'<c r="{ref}" t="n" s="{style}"><v>{value:.1f}</v></c>'
 
 
-def build_timesheet_xlsx(payload: dict) -> bytes:
-    """Build a styled OOXML .xlsx workbook bytes object from a timesheet payload."""
-    emp = payload["employee"]
-    summary = payload["summary"]
-    days = payload["days"]
-
-    rows_xml: list[str] = []
-    merges: list[str] = []
-
-    # Row 1: Title Banner
-    rows_xml.append(
-        '<row r="1" ht="28" customHeight="1">'
-        + _xlsx_inline_cell("A1", f"AttendEase - Timesheet Report ({emp['period_label']})", 1)
-        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}1", "", 1) for c in range(2, 9))
-        + "</row>"
-    )
-    merges.append("A1:H1")
-
-    # Row 2: Employee Info
-    info_line = (
-        f"Employee: {emp['full_name']} ({emp['employee_id']})   |   "
-        f"Institution: {emp['company']}   |   "
-        f"Department / Role: {emp['department_role']}"
-    )
-    rows_xml.append(
-        '<row r="2" ht="22" customHeight="1">'
-        + _xlsx_inline_cell("A2", info_line, 2)
-        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}2", "", 2) for c in range(2, 9))
-        + "</row>"
-    )
-    merges.append("A2:H2")
-
-    # Row 3: KPI Summary
-    kpi_line = (
-        f"Total Work Hour: {summary['total_work_hours']} h ({summary['logged_days']} days, {summary['avg_hours_per_day']} h avg)   |   "
-        f"Leave & Absence: {summary['leave_days']} d   |   "
-        f"Public Holidays: {summary['holiday_days']} d   |   "
-        f"Total Accounted Hours: {summary['total_accounted_hours']} h"
-    )
-    rows_xml.append(
-        '<row r="3" ht="22" customHeight="1">'
-        + _xlsx_inline_cell("A3", kpi_line, 2)
-        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}3", "", 2) for c in range(2, 9))
-        + "</row>"
-    )
-    merges.append("A3:H3")
-
-    # Row 4: Spacer
-    rows_xml.append('<row r="4" ht="10" customHeight="1"/>')
-
-    # Row 5: Table Headers
-    headers = [
-        "DATE",
-        "DAY",
-        "COURSE / UNIT",
-        "TASK CATEGORY",
-        "CODE",
-        "TASK TITLE / WORK DESCRIPTION",
-        "WORK HOURS",
-        "DAILY TOTAL",
-    ]
-    rows_xml.append(
-        '<row r="5" ht="24" customHeight="1">'
-        + "".join(_xlsx_inline_cell(_cell_ref(5, idx + 1), h, 3) for idx, h in enumerate(headers))
-        + "</row>"
-    )
-
-    row_idx = 6
-    for day in days:
-        entries = day["entries"]
-        span = len(entries)
-        day_start_row = row_idx
-
-        if day["daily_status"] == "full":
-            total_style = 7
-        elif day["daily_status"] == "partial":
-            total_style = 8
-        else:
-            total_style = 9
-
-        for idx, entry in enumerate(entries):
-            r_type = entry.get("row_type", "work")
-            if r_type == "weekend":
-                hrs_style = 10
-            elif r_type in ("leave", "missed"):
-                hrs_style = 11
-            elif r_type == "holiday":
-                hrs_style = 12
-            else:
-                hrs_style = 6
-
-            cells = [
-                _xlsx_inline_cell(_cell_ref(row_idx, 1), day["date_formatted"] if idx == 0 else "", 5),
-                _xlsx_inline_cell(_cell_ref(row_idx, 2), day["day_short"] if idx == 0 else "", 4),
-                _xlsx_inline_cell(_cell_ref(row_idx, 3), entry["project"], 5),
-                _xlsx_inline_cell(_cell_ref(row_idx, 4), entry["task_category"], 4),
-                _xlsx_inline_cell(_cell_ref(row_idx, 5), entry["task_no"], 4),
-                _xlsx_inline_cell(_cell_ref(row_idx, 6), entry["task_title"], 4),
-                _xlsx_num_cell(_cell_ref(row_idx, 7), float(entry["work_hours"]), hrs_style),
-                (
-                    _xlsx_num_cell(_cell_ref(row_idx, 8), float(day["daily_total"]), total_style)
-                    if idx == 0
-                    else _xlsx_inline_cell(_cell_ref(row_idx, 8), "", total_style)
-                ),
-            ]
-            rows_xml.append(f'<row r="{row_idx}" ht="20" customHeight="1">' + "".join(cells) + "</row>")
-            row_idx += 1
-
-        if span > 1:
-            day_end_row = day_start_row + span - 1
-            merges.append(f"A{day_start_row}:A{day_end_row}")
-            merges.append(f"B{day_start_row}:B{day_end_row}")
-            merges.append(f"H{day_start_row}:H{day_end_row}")
-
-    # Footer total row
-    footer_cells = (
-        [_xlsx_inline_cell(_cell_ref(row_idx, 1), "TOTAL LOGGED WORK HOURS", 13)]
-        + [_xlsx_inline_cell(_cell_ref(row_idx, c), "", 13) for c in range(2, 8)]
-        + [_xlsx_num_cell(_cell_ref(row_idx, 8), float(summary["total_work_hours"]), 14)]
-    )
-    rows_xml.append(f'<row r="{row_idx}" ht="24" customHeight="1">' + "".join(footer_cells) + "</row>")
-    merges.append(f"A{row_idx}:G{row_idx}")
-
+def _package_xlsx(sheet_name: str, cols_xml: str, rows_xml: list[str], merges: list[str], freeze_row: int = 5) -> bytes:
     merges_xml = (
         f'<mergeCells count="{len(merges)}">'
         + "".join(f'<mergeCell ref="{m}"/>' for m in merges)
         + "</mergeCells>"
+        if merges
+        else ""
     )
-
     sheet_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         '<sheetViews><sheetView workbookViewId="0">'
-        '<pane ySplit="5" topLeftCell="A6" activePane="bottomLeft" state="frozen"/>'
+        f'<pane ySplit="{freeze_row}" topLeftCell="A{freeze_row + 1}" activePane="bottomLeft" state="frozen"/>'
         "</sheetView></sheetViews>"
         '<sheetFormatPr defaultRowHeight="20"/>'
-        "<cols>"
-        '<col min="1" max="1" width="15" customWidth="1"/>'
-        '<col min="2" max="2" width="9" customWidth="1"/>'
-        '<col min="3" max="3" width="28" customWidth="1"/>'
-        '<col min="4" max="4" width="20" customWidth="1"/>'
-        '<col min="5" max="5" width="13" customWidth="1"/>'
-        '<col min="6" max="6" width="46" customWidth="1"/>'
-        '<col min="7" max="7" width="14" customWidth="1"/>'
-        '<col min="8" max="8" width="14" customWidth="1"/>'
-        "</cols>"
+        f"<cols>{cols_xml}</cols>"
         "<sheetData>"
         + "".join(rows_xml)
         + "</sheetData>"
@@ -253,10 +123,11 @@ def build_timesheet_xlsx(payload: dict) -> bytes:
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"""
 
-    workbook = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    safe_sheet = xml_escape(sheet_name[:31] or "Timesheet")
+    workbook = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Timesheet" sheetId="1" r:id="rId1"/>
+    <sheet name="{safe_sheet}" sheetId="1" r:id="rId1"/>
   </sheets>
 </workbook>"""
 
@@ -275,6 +146,211 @@ def build_timesheet_xlsx(payload: dict) -> bytes:
         zf.writestr("xl/styles.xml", styles_xml)
         zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
     return buf.getvalue()
+
+
+def build_timesheet_xlsx(payload: dict) -> bytes:
+    """Build a styled OOXML .xlsx workbook bytes object from a timesheet payload."""
+    emp = payload["employee"]
+    summary = payload["summary"]
+    days = payload["days"]
+
+    rows_xml: list[str] = []
+    merges: list[str] = []
+
+    rows_xml.append(
+        '<row r="1" ht="28" customHeight="1">'
+        + _xlsx_inline_cell("A1", f"AttendEase - Timesheet Report ({emp['period_label']})", 1)
+        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}1", "", 1) for c in range(2, 9))
+        + "</row>"
+    )
+    merges.append("A1:H1")
+
+    info_line = (
+        f"Employee: {emp['full_name']} ({emp['employee_id']})   |   "
+        f"Institution: {emp['company']}   |   "
+        f"Department / Role: {emp['department_role']}"
+    )
+    rows_xml.append(
+        '<row r="2" ht="22" customHeight="1">'
+        + _xlsx_inline_cell("A2", info_line, 2)
+        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}2", "", 2) for c in range(2, 9))
+        + "</row>"
+    )
+    merges.append("A2:H2")
+
+    kpi_line = (
+        f"Total Work Hour: {summary['total_work_hours']} h ({summary['logged_days']} days, {summary['avg_hours_per_day']} h avg)   |   "
+        f"Leave & Absence: {summary['leave_days']} d   |   "
+        f"Public Holidays: {summary['holiday_days']} d   |   "
+        f"Total Accounted Hours: {summary['total_accounted_hours']} h"
+    )
+    rows_xml.append(
+        '<row r="3" ht="22" customHeight="1">'
+        + _xlsx_inline_cell("A3", kpi_line, 2)
+        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}3", "", 2) for c in range(2, 9))
+        + "</row>"
+    )
+    merges.append("A3:H3")
+    rows_xml.append('<row r="4" ht="10" customHeight="1"/>')
+
+    headers = [
+        "DATE", "DAY", "COURSE / UNIT", "TASK CATEGORY", "CODE",
+        "TASK TITLE / WORK DESCRIPTION", "WORK HOURS", "DAILY TOTAL",
+    ]
+    rows_xml.append(
+        '<row r="5" ht="24" customHeight="1">'
+        + "".join(_xlsx_inline_cell(_cell_ref(5, idx + 1), h, 3) for idx, h in enumerate(headers))
+        + "</row>"
+    )
+
+    row_idx = 6
+    for day in days:
+        entries = day["entries"]
+        span = len(entries)
+        day_start_row = row_idx
+        total_style = 7 if day["daily_status"] == "full" else (8 if day["daily_status"] == "partial" else 9)
+
+        for idx, entry in enumerate(entries):
+            r_type = entry.get("row_type", "work")
+            hrs_style = (
+                10 if r_type == "weekend"
+                else (11 if r_type in ("leave", "missed")
+                      else (12 if r_type == "holiday" else 6))
+            )
+            cells = [
+                _xlsx_inline_cell(_cell_ref(row_idx, 1), day["date_formatted"] if idx == 0 else "", 5),
+                _xlsx_inline_cell(_cell_ref(row_idx, 2), day["day_short"] if idx == 0 else "", 4),
+                _xlsx_inline_cell(_cell_ref(row_idx, 3), entry["project"], 5),
+                _xlsx_inline_cell(_cell_ref(row_idx, 4), entry["task_category"], 4),
+                _xlsx_inline_cell(_cell_ref(row_idx, 5), entry["task_no"], 4),
+                _xlsx_inline_cell(_cell_ref(row_idx, 6), entry["task_title"], 4),
+                _xlsx_num_cell(_cell_ref(row_idx, 7), float(entry["work_hours"]), hrs_style),
+                (
+                    _xlsx_num_cell(_cell_ref(row_idx, 8), float(day["daily_total"]), total_style)
+                    if idx == 0
+                    else _xlsx_inline_cell(_cell_ref(row_idx, 8), "", total_style)
+                ),
+            ]
+            rows_xml.append(f'<row r="{row_idx}" ht="20" customHeight="1">' + "".join(cells) + "</row>")
+            row_idx += 1
+
+        if span > 1:
+            day_end_row = day_start_row + span - 1
+            merges.extend([f"A{day_start_row}:A{day_end_row}", f"B{day_start_row}:B{day_end_row}", f"H{day_start_row}:H{day_end_row}"])
+
+    footer_cells = (
+        [_xlsx_inline_cell(_cell_ref(row_idx, 1), "TOTAL LOGGED WORK HOURS", 13)]
+        + [_xlsx_inline_cell(_cell_ref(row_idx, c), "", 13) for c in range(2, 8)]
+        + [_xlsx_num_cell(_cell_ref(row_idx, 8), float(summary["total_work_hours"]), 14)]
+    )
+    rows_xml.append(f'<row r="{row_idx}" ht="24" customHeight="1">' + "".join(footer_cells) + "</row>")
+    merges.append(f"A{row_idx}:G{row_idx}")
+
+    cols_xml = (
+        '<col min="1" max="1" width="15" customWidth="1"/>'
+        '<col min="2" max="2" width="9" customWidth="1"/>'
+        '<col min="3" max="3" width="28" customWidth="1"/>'
+        '<col min="4" max="4" width="20" customWidth="1"/>'
+        '<col min="5" max="5" width="13" customWidth="1"/>'
+        '<col min="6" max="6" width="46" customWidth="1"/>'
+        '<col min="7" max="7" width="14" customWidth="1"/>'
+        '<col min="8" max="8" width="14" customWidth="1"/>'
+    )
+    return _package_xlsx("Timesheet", cols_xml, rows_xml, merges, freeze_row=5)
+
+
+def build_admin_timesheet_summary_xlsx(payload: dict) -> bytes:
+    """Build a styled OOXML .xlsx workbook for the Admin All-Faculties Timesheet Summary."""
+    period = payload["period"]
+    summary = payload["summary"]
+    items = payload["items"]
+
+    rows_xml: list[str] = []
+    merges: list[str] = []
+
+    rows_xml.append(
+        '<row r="1" ht="28" customHeight="1">'
+        + _xlsx_inline_cell("A1", f"AttendEase - Faculty Timesheet Summary ({period['period_label']})", 1)
+        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}1", "", 1) for c in range(2, 12))
+        + "</row>"
+    )
+    merges.append("A1:K1")
+
+    kpi_line = (
+        f"Faculties: {summary['faculty_count']}   |   "
+        f"Total Work Hour: {summary['total_work_hours']} h   |   "
+        f"Leave & Absence: {summary['total_leave_days']} d   |   "
+        f"Public Holiday: {summary['total_holiday_days']} d   |   "
+        f"Total Accounted Hours: {summary['total_accounted_hours']} h"
+    )
+    rows_xml.append(
+        '<row r="2" ht="22" customHeight="1">'
+        + _xlsx_inline_cell("A2", kpi_line, 2)
+        + "".join(_xlsx_inline_cell(f"{_col_letter(c)}2", "", 2) for c in range(2, 12))
+        + "</row>"
+    )
+    merges.append("A2:K2")
+    rows_xml.append('<row r="3" ht="10" customHeight="1"/>')
+
+    headers = [
+        "FACULTY", "EMPLOYEE ID", "DEPARTMENT", "WORK HOURS", "LEAVE DAYS",
+        "HOLIDAYS", "ACCOUNTED HRS", "DAYS WORKED", "AVG HOURS / DAY",
+        "SESSIONS LOGGED", "LAST LOG DATE",
+    ]
+    rows_xml.append(
+        '<row r="4" ht="24" customHeight="1">'
+        + "".join(_xlsx_inline_cell(_cell_ref(4, idx + 1), h, 3) for idx, h in enumerate(headers))
+        + "</row>"
+    )
+
+    row_idx = 5
+    for item in items:
+        cells = [
+            _xlsx_inline_cell(_cell_ref(row_idx, 1), item["full_name"], 5),
+            _xlsx_inline_cell(_cell_ref(row_idx, 2), item["employee_id"], 4),
+            _xlsx_inline_cell(_cell_ref(row_idx, 3), item["department_name"], 4),
+            _xlsx_num_cell(_cell_ref(row_idx, 4), float(item["work_hours"]), 6),
+            _xlsx_num_cell(_cell_ref(row_idx, 5), float(item["leave_days"]), 4),
+            _xlsx_num_cell(_cell_ref(row_idx, 6), float(item["holidays"]), 4),
+            _xlsx_num_cell(_cell_ref(row_idx, 7), float(item["accounted_hours"]), 6),
+            _xlsx_inline_cell(_cell_ref(row_idx, 8), f"{item['days_worked']} / {item['working_days']}", 4),
+            _xlsx_num_cell(_cell_ref(row_idx, 9), float(item["avg_hours_per_day"]), 6),
+            _xlsx_num_cell(_cell_ref(row_idx, 10), float(item["tasks_logged"]), 4),
+            _xlsx_inline_cell(_cell_ref(row_idx, 11), item["last_log_date"], 4),
+        ]
+        rows_xml.append(f'<row r="{row_idx}" ht="20" customHeight="1">' + "".join(cells) + "</row>")
+        row_idx += 1
+
+    footer_cells = [
+        _xlsx_inline_cell(_cell_ref(row_idx, 1), f"TOTAL FOR {summary['faculty_count']} FACULTIES", 13),
+        _xlsx_inline_cell(_cell_ref(row_idx, 2), "", 13),
+        _xlsx_inline_cell(_cell_ref(row_idx, 3), "", 13),
+        _xlsx_num_cell(_cell_ref(row_idx, 4), float(summary["total_work_hours"]), 14),
+        _xlsx_num_cell(_cell_ref(row_idx, 5), float(summary["total_leave_days"]), 14),
+        _xlsx_num_cell(_cell_ref(row_idx, 6), float(summary["total_holiday_days"]), 14),
+        _xlsx_num_cell(_cell_ref(row_idx, 7), float(summary["total_accounted_hours"]), 14),
+        _xlsx_inline_cell(_cell_ref(row_idx, 8), f"{summary['total_days_worked']} / {summary['total_working_days']}", 13),
+        _xlsx_num_cell(_cell_ref(row_idx, 9), float(summary["overall_avg_hours_per_day"]), 14),
+        _xlsx_num_cell(_cell_ref(row_idx, 10), float(summary["total_tasks_logged"]), 14),
+        _xlsx_inline_cell(_cell_ref(row_idx, 11), "", 13),
+    ]
+    rows_xml.append(f'<row r="{row_idx}" ht="24" customHeight="1">' + "".join(footer_cells) + "</row>")
+    merges.append(f"A{row_idx}:C{row_idx}")
+
+    cols_xml = (
+        '<col min="1" max="1" width="24" customWidth="1"/>'
+        '<col min="2" max="2" width="14" customWidth="1"/>'
+        '<col min="3" max="3" width="24" customWidth="1"/>'
+        '<col min="4" max="4" width="13" customWidth="1"/>'
+        '<col min="5" max="5" width="12" customWidth="1"/>'
+        '<col min="6" max="6" width="11" customWidth="1"/>'
+        '<col min="7" max="7" width="15" customWidth="1"/>'
+        '<col min="8" max="8" width="14" customWidth="1"/>'
+        '<col min="9" max="9" width="16" customWidth="1"/>'
+        '<col min="10" max="10" width="16" customWidth="1"/>'
+        '<col min="11" max="11" width="14" customWidth="1"/>'
+    )
+    return _package_xlsx("All Faculties", cols_xml, rows_xml, merges, freeze_row=4)
 
 
 # ==============================================================================
@@ -536,16 +612,16 @@ def build_timesheet_pdf(payload: dict) -> bytes:
     canvas.line(tot_x, y, tot_x, y + 24, color="#E2E8F0", lw=0.8)
     canvas.text(tot_x + tot_w / 2.0, y + 15, f"{summary['total_work_hours']:.1f}", size=10.0, bold=True, color="#0F172A", align="center")
 
-    # Add page footers
+    return _finalize_pdf(pages, margin_x, page_w, page_h)
+
+
+def _finalize_pdf(pages: list[_PdfCanvas], margin_x: float, page_w: float, page_h: float) -> bytes:
     total_pages = len(pages)
     for p_idx, p_canvas in enumerate(pages, start=1):
         p_canvas.text(margin_x, page_h - 14, "Generated by AttendEase Timesheet System", size=7.5, color="#94A3B8")
         p_canvas.text(page_w - margin_x, page_h - 14, f"Page {p_idx} of {total_pages}", size=7.5, color="#94A3B8", align="right")
 
-    # Serialize PDF objects
-    objects: list[bytes] = []
-    # 1: Catalog, 2: Pages, 3: F1 Helvetica, 4: F2 Helvetica-Bold
-    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
     page_obj_ids = []
     next_obj_id = 5
     page_entries: list[tuple[int, int, bytes]] = []
@@ -562,7 +638,7 @@ def build_timesheet_pdf(payload: dict) -> bytes:
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
 
-    for p_id, c_id, stream_bytes in page_entries:
+    for _, c_id, stream_bytes in page_entries:
         page_dict = (
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {int(page_w)} {int(page_h)}] "
             f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {c_id} 0 R >>"
@@ -597,3 +673,131 @@ def build_timesheet_pdf(payload: dict) -> bytes:
         ).encode("latin-1")
     )
     return out.getvalue()
+
+
+def build_admin_timesheet_summary_pdf(payload: dict) -> bytes:
+    """Build a multi-page A4 Landscape PDF for the Admin All-Faculties Timesheet Summary."""
+    period = payload["period"]
+    summary = payload["summary"]
+    items = payload["items"]
+
+    page_w, page_h = 842.0, 595.0
+    margin_x = 28.0
+    content_w = page_w - 2 * margin_x  # 786.0
+
+    cols = [
+        ("FACULTY", 136.0),
+        ("DEPARTMENT", 120.0),
+        ("WORK HOURS", 66.0),
+        ("LEAVE DAYS", 62.0),
+        ("HOLIDAYS", 54.0),
+        ("ACCOUNTED HRS", 76.0),
+        ("DAYS WORKED", 68.0),
+        ("AVG HRS / DAY", 68.0),
+        ("SESSIONS", 62.0),
+        ("LAST LOG", 74.0),
+    ]
+
+    pages: list[_PdfCanvas] = []
+
+    def new_page(is_first: bool) -> tuple[_PdfCanvas, float]:
+        c = _PdfCanvas(page_w, page_h)
+        c.rect(0, 0, page_w, 5, fill="#0284C7")
+        if is_first:
+            c.text(margin_x, 30, "Timesheet", size=17, bold=True, color="#0F172A")
+            c.text(margin_x, 43, f"AttendEase > Report > Timesheet   ({period['period_label']})", size=8.5, color="#64748B")
+
+            kpi_w = (content_w - 3 * 10) / 4.0
+            kpis = [
+                ("Total Work Hour", f"{summary['total_work_hours']} h", "#E0F2FE", "#0284C7"),
+                ("Leave & Absence", f"{summary['total_leave_days']} d", "#FEF3C7", "#D97706"),
+                ("Public Holiday", f"{summary['total_holiday_days']} d", "#FCE7F3", "#DB2777"),
+                ("Total Accounted Hours", f"{summary['total_accounted_hours']} h", "#0284C7", "#FFFFFF"),
+            ]
+            for idx, (label, val, icon_bg, icon_fg) in enumerate(kpis):
+                kx = margin_x + idx * (kpi_w + 10)
+                c.rect(kx, 56, kpi_w, 38, fill="#FFFFFF", stroke="#E2E8F0", lw=0.8)
+                c.rect(kx + 9, 64, 22, 22, fill=icon_bg)
+                c.text(kx + 20, 78, label[0], size=9.5, bold=True, color=icon_fg, align="center")
+                c.text(kx + 38, 78, label, size=8.2, bold=True, color="#334155")
+                c.text(kx + kpi_w - 10, 79, val, size=11.5, bold=True, color="#0F172A", align="right")
+            table_top = 106.0
+        else:
+            c.text(margin_x, 26, "Timesheet - All Faculties Summary", size=11, bold=True, color="#0F172A")
+            c.text(page_w - margin_x, 26, period["period_label"], size=9.5, bold=True, color="#0284C7", align="right")
+            table_top = 40.0
+
+        c.rect(margin_x, table_top, content_w, 22, fill="#F8FAFC", stroke="#E2E8F0", lw=0.8)
+        cx = margin_x
+        for title, cw in cols:
+            c.text(cx + 7, table_top + 14, title, size=7.0, bold=True, color="#64748B")
+            cx += cw
+        pages.append(c)
+        return c, table_top + 22.0
+
+    canvas, y = new_page(True)
+    bottom_limit = page_h - 46.0
+    row_h = 24.0
+
+    if not items:
+        canvas.rect(margin_x, y, content_w, 34, fill="#FFFFFF", stroke="#E2E8F0", lw=0.7)
+        canvas.text(margin_x + content_w / 2.0, y + 20, f"No faculty records found for {period['period_label']}.", size=9.5, color="#64748B", align="center")
+        y += 34
+    else:
+        for item in items:
+            if y + row_h > bottom_limit:
+                canvas, y = new_page(False)
+            canvas.rect(margin_x, y, content_w, row_h, fill="#FFFFFF", stroke="#F1F5F9", lw=0.6)
+            cx = margin_x
+            canvas.text(cx + 7, y + 10.5, _truncate(item["full_name"], 22), size=8.0, bold=True, color="#0F172A")
+            canvas.text(cx + 7, y + 20.0, _truncate(item["employee_id"], 18), size=7.0, color="#64748B")
+            cx += cols[0][1]
+
+            canvas.text(cx + 7, y + 15, _truncate(item["department_name"], 21), size=7.8, color="#334155")
+            cx += cols[1][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['work_hours']:.1f}", size=8.0, color="#0F172A")
+            cx += cols[2][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['leave_days']}", size=8.0, color="#334155" if item["leave_days"] else "#94A3B8")
+            cx += cols[3][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['holidays']}", size=8.0, color="#334155")
+            cx += cols[4][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['accounted_hours']:.1f}", size=8.0, bold=True, color="#0F172A")
+            cx += cols[5][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['days_worked']} / {item['working_days']}", size=8.0, color="#334155")
+            cx += cols[6][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['avg_hours_per_day']:.1f}", size=8.0, color="#334155")
+            cx += cols[7][1]
+
+            canvas.text(cx + 7, y + 15, f"{item['tasks_logged']}", size=8.0, color="#334155")
+            cx += cols[8][1]
+
+            canvas.text(cx + 7, y + 15, item["last_log_date"], size=8.0, color="#334155")
+            y += row_h
+
+    if y + 24 > bottom_limit:
+        canvas, y = new_page(False)
+    canvas.rect(margin_x, y, content_w, 24, fill="#F1F5F9", stroke="#E2E8F0", lw=0.8)
+    cx = margin_x
+    canvas.text(cx + 7, y + 15, f"TOTAL FOR {summary['faculty_count']} FACULTIES", size=7.8, bold=True, color="#0F172A")
+    cx += cols[0][1] + cols[1][1]
+    canvas.text(cx + 7, y + 15, f"{summary['total_work_hours']:.1f}", size=8.2, bold=True, color="#0F172A")
+    cx += cols[2][1]
+    canvas.text(cx + 7, y + 15, f"{summary['total_leave_days']}", size=8.2, bold=True, color="#0F172A")
+    cx += cols[3][1]
+    canvas.text(cx + 7, y + 15, f"{summary['total_holiday_days']}", size=8.2, bold=True, color="#0F172A")
+    cx += cols[4][1]
+    canvas.text(cx + 7, y + 15, f"{summary['total_accounted_hours']:.1f}", size=8.2, bold=True, color="#0F172A")
+    cx += cols[5][1]
+    canvas.text(cx + 7, y + 15, f"{summary['total_days_worked']} / {summary['total_working_days']}", size=8.2, bold=True, color="#0F172A")
+    cx += cols[6][1]
+    canvas.text(cx + 7, y + 15, f"{summary['overall_avg_hours_per_day']:.1f}", size=8.2, bold=True, color="#0F172A")
+    cx += cols[7][1]
+    canvas.text(cx + 7, y + 15, f"{summary['total_tasks_logged']}", size=8.2, bold=True, color="#0F172A")
+
+    return _finalize_pdf(pages, margin_x, page_w, page_h)
