@@ -10,7 +10,8 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Clock3,
-  Download,
+  FileSpreadsheet,
+  FileText,
   RefreshCw,
   SlidersHorizontal,
   Star,
@@ -126,7 +127,7 @@ export function TimesheetPage({ isAdmin = false }: { isAdmin?: boolean }) {
 
   const [data, setData] = useState<TimesheetResponse | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
-  const [exporting, setExporting] = useState<boolean>(false)
+  const [exportingFormat, setExportingFormat] = useState<'xlsx' | 'pdf' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState<number>(0)
 
@@ -244,23 +245,27 @@ export function TimesheetPage({ isAdmin = false }: { isAdmin?: boolean }) {
     }
   }
 
-  const handleExportCsv = async () => {
-    setExporting(true)
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
+    setExportingFormat(format)
     setError(null)
     try {
       const endpoint = isAdmin ? '/admin/timesheet/export' : '/timesheet/mine/export'
       const res = await api.get(endpoint, {
-        params: buildParams(),
+        params: { ...buildParams(), format },
         responseType: 'blob',
       })
-      const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' })
+      const mimeType =
+        format === 'pdf'
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      const blob = new Blob([res.data], { type: mimeType })
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       const empId = data?.employee?.employee_id || 'faculty'
       const pStart = data?.period?.start_date || anchorDate
       const pEnd = data?.period?.end_date || anchorDate
       link.href = url
-      link.setAttribute('download', `timesheet-${empId}-${pStart}-to-${pEnd}.csv`)
+      link.setAttribute('download', `timesheet-${empId}-${pStart}-to-${pEnd}.${format}`)
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
@@ -268,7 +273,7 @@ export function TimesheetPage({ isAdmin = false }: { isAdmin?: boolean }) {
     } catch (err) {
       setError(errorMessage(err))
     } finally {
-      setExporting(false)
+      setExportingFormat(null)
     }
   }
 
@@ -492,13 +497,26 @@ export function TimesheetPage({ isAdmin = false }: { isAdmin?: boolean }) {
         <div className="ts-controls-right">
           <button
             type="button"
-            className="ts-icon-btn ts-action-btn"
-            onClick={() => void handleExportCsv()}
-            disabled={exporting || loading}
-            title="Export Timesheet CSV"
-            aria-label="Export Timesheet CSV"
+            className="ts-download-btn"
+            onClick={() => void handleExport('xlsx')}
+            disabled={exportingFormat !== null || loading}
+            title="Download Timesheet Excel (.xlsx)"
+            aria-label="Download Excel"
           >
-            <Download size={16} />
+            <FileSpreadsheet size={15} className="ts-dl-excel-icon" />
+            <span>{exportingFormat === 'xlsx' ? 'Exporting...' : 'Excel'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="ts-download-btn"
+            onClick={() => void handleExport('pdf')}
+            disabled={exportingFormat !== null || loading}
+            title="Download Timesheet PDF (.pdf)"
+            aria-label="Download PDF"
+          >
+            <FileText size={15} className="ts-dl-pdf-icon" />
+            <span>{exportingFormat === 'pdf' ? 'Exporting...' : 'PDF'}</span>
           </button>
 
           <button

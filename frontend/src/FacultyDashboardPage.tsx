@@ -462,7 +462,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
               })}
             </span>
           </div>
-          <h1 style={{ margin: '7px 0 4px', color: '#162d50', font: '800 26px/1.2 Manrope, sans-serif' }}>
+          <h1 style={{ margin: '7px 0 4px', color: '#0f172a', font: '800 26px/1.2 Manrope, sans-serif' }}>
             Welcome back, {f?.full_name || user.full_name || 'krisha patel'}! <span aria-hidden="true">👋</span>
           </h1>
           <p className="text-muted text-sm" style={{ margin: 0, color: '#637793', fontSize: '13px' }}>

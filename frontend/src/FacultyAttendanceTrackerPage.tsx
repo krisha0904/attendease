@@ -267,7 +267,7 @@ export function FacultyAttendanceTrackerPage({ user }: { user: User }) {
           <div className="eyebrow" style={{ color: '#64748b', fontSize: '11px', fontWeight: 700, letterSpacing: '0.5px' }}>
             FACULTY ATTENDANCE
           </div>
-          <h1 style={{ margin: '2px 0', fontSize: '22px', fontWeight: 800, color: '#162d50' }}>
+          <h1 style={{ margin: '2px 0', fontSize: '22px', fontWeight: 800, color: '#0f172a' }}>
             Attendance Tracker
           </h1>
           <p className="muted" style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>

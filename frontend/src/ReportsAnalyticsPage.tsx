@@ -522,7 +522,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           <span className="admin-page-eyebrow" style={{ color: '#64748b', fontSize: '11px', fontWeight: 700, letterSpacing: '0.6px' }}>
             ACADEMIC PAYROLL & COMPLIANCE AUDIT
           </span>
-          <h1 className="admin-page-title" style={{ fontSize: '24px', fontWeight: 800, color: '#162d50', margin: '3px 0' }}>
+          <h1 className="admin-page-title" style={{ fontSize: '24px', fontWeight: 800, color: '#0f172a', margin: '3px 0' }}>
             Attendance & Payroll Audit Report
           </h1>
           <p className="admin-page-description" style={{ fontSize: '12.5px', color: '#64748b', margin: 0 }}>

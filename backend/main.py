@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 import models
 import face_service
 import liveness_service
+from timesheet_export import build_timesheet_pdf, build_timesheet_xlsx
 from password_service import hash_password, verify_password
 from database import Base, engine, get_db
 
@@ -5850,7 +5851,28 @@ def create_app() -> FastAPI:
             "days": day_groups,
         }
 
-    def _timesheet_csv_response(payload: dict) -> StreamingResponse:
+    def _timesheet_export_response(payload: dict, export_format: str = "xlsx") -> StreamingResponse:
+        fmt = (export_format or "xlsx").lower().strip()
+        emp = payload["employee"]
+        p = payload["period"]
+        base_name = f"timesheet-{emp['employee_id']}-{p['start_date']}-to-{p['end_date']}"
+
+        if fmt == "pdf":
+            pdf_bytes = build_timesheet_pdf(payload)
+            return StreamingResponse(
+                io.BytesIO(pdf_bytes),
+                media_type="application/pdf",
+                headers={"Content-Disposition": f'attachment; filename="{base_name}.pdf"'},
+            )
+
+        if fmt in ("xlsx", "excel"):
+            xlsx_bytes = build_timesheet_xlsx(payload)
+            return StreamingResponse(
+                io.BytesIO(xlsx_bytes),
+                media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                headers={"Content-Disposition": f'attachment; filename="{base_name}.xlsx"'},
+            )
+
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow([
@@ -5865,7 +5887,6 @@ def create_app() -> FastAPI:
             "Work Hours",
             "Daily Total",
         ])
-        emp = payload["employee"]
         for day in payload["days"]:
             for idx, entry in enumerate(day["entries"]):
                 writer.writerow([
@@ -5886,12 +5907,10 @@ def create_app() -> FastAPI:
             f"{payload['summary']['total_work_hours']:.1f}",
             f"{payload['summary']['total_work_hours']:.1f}",
         ])
-        p = payload["period"]
-        filename = f"timesheet-{emp['employee_id']}-{p['start_date']}-to-{p['end_date']}.csv"
         return StreamingResponse(
             iter([output.getvalue()]),
             media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.csv"'},
         )
 
     @app.get("/timesheet/mine")
@@ -5919,7 +5938,8 @@ def create_app() -> FastAPI:
         )
 
     @app.get("/timesheet/mine/export")
-    def export_my_timesheet_csv(
+    def export_my_timesheet(
+        format: str = "xlsx",
         view_mode: str = "month",
         target_date: date | None = None,
         month: int | None = None,
@@ -5941,7 +5961,7 @@ def create_app() -> FastAPI:
             sort_dir=sort_dir,
             include_non_working=include_non_working,
         )
-        return _timesheet_csv_response(payload)
+        return _timesheet_export_response(payload, format)
 
     def _resolve_admin_timesheet_target(
         db: Session,
@@ -6008,7 +6028,8 @@ def create_app() -> FastAPI:
         return payload
 
     @app.get("/admin/timesheet/export")
-    def export_admin_faculty_timesheet_csv(
+    def export_admin_faculty_timesheet(
+        format: str = "xlsx",
         faculty_id: int | None = None,
         view_mode: str = "month",
         target_date: date | None = None,
@@ -6032,7 +6053,7 @@ def create_app() -> FastAPI:
             sort_dir=sort_dir,
             include_non_working=include_non_working,
         )
-        return _timesheet_csv_response(payload)
+        return _timesheet_export_response(payload, format)
 
     @app.get("/timetable/mine")
     def my_timetable(

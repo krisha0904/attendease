@@ -292,16 +292,42 @@ def test_faculty_and_admin_timesheet_endpoints(client):
     assert len(day_res.json()["days"]) == 1
     assert day_res.json()["days"][0]["daily_total"] == 8.0
 
-    # 4. CSV export
+    # 4. CSV, Excel (.xlsx), and PDF (.pdf) exports
+    import io
+    import zipfile
+
     csv_res = test_client.get(
         "/timesheet/mine/export",
-        params={"view_mode": "month", "month": 11, "year": 2026},
+        params={"format": "csv", "view_mode": "month", "month": 11, "year": 2026},
         headers=fac_headers,
     )
     assert csv_res.status_code == 200
     assert "text/csv" in csv_res.headers["content-type"]
     assert "TOTAL LOGGED WORK HOURS" in csv_res.text
     assert "CS-301" in csv_res.text
+
+    xlsx_res = test_client.get(
+        "/timesheet/mine/export",
+        params={"format": "xlsx", "view_mode": "month", "month": 11, "year": 2026},
+        headers=fac_headers,
+    )
+    assert xlsx_res.status_code == 200
+    assert "spreadsheetml.sheet" in xlsx_res.headers["content-type"]
+    with zipfile.ZipFile(io.BytesIO(xlsx_res.content)) as zf:
+        assert "xl/worksheets/sheet1.xml" in zf.namelist()
+        sheet_xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        assert "CS-301" in sheet_xml
+        assert "TOTAL LOGGED WORK HOURS" in sheet_xml
+
+    pdf_res = test_client.get(
+        "/timesheet/mine/export",
+        params={"format": "pdf", "view_mode": "month", "month": 11, "year": 2026},
+        headers=fac_headers,
+    )
+    assert pdf_res.status_code == 200
+    assert "application/pdf" in pdf_res.headers["content-type"]
+    assert pdf_res.content.startswith(b"%PDF-1.4")
+    assert pdf_res.content.rstrip().endswith(b"%%EOF")
 
     # 5. Admin view & export for specific faculty
     adm_res = test_client.get(
@@ -313,6 +339,14 @@ def test_faculty_and_admin_timesheet_endpoints(client):
     adm_data = adm_res.json()
     assert adm_data["employee"]["id"] == faculty_id
     assert len(adm_data["faculty_options"]) >= 1
+
+    adm_pdf = test_client.get(
+        "/admin/timesheet/export",
+        params={"format": "pdf", "faculty_id": faculty_id, "view_mode": "month", "month": 11, "year": 2026},
+        headers=admin_headers,
+    )
+    assert adm_pdf.status_code == 200
+    assert adm_pdf.content.startswith(b"%PDF-1.4")
 
     # Non-admin cannot access /admin/timesheet
     forbidden_res = test_client.get("/admin/timesheet", headers=fac_headers)
