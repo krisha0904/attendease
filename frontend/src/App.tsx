@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  BookOpen, CalendarPlus, CircleHelp, Clock3, FileSpreadsheet, Fingerprint, FolderOpen, Landmark, MapPin,
-  KeyRound, LayoutDashboard, ListChecks, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserRound, Users, X,
+  BookOpen, CalendarPlus, CircleHelp, Clock3, FileSpreadsheet, Fingerprint, Landmark, MapPin,
+  KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
 import { useClock, useReloadable } from './hooks'
@@ -460,7 +460,7 @@ function Login({ portal, onLogin }: { portal: Portal; onLogin: (user: User) => v
         <div className="login-art-copy">
           <div className="eyebrow">{portal === 'admin' ? 'ADMINISTRATOR PORTAL' : 'STAFF & FACULTY PORTAL'}</div>
           <h1>{portal === 'admin' ? <>Manage your<br />college workspace.</> : <>Every day,<br />accounted for.</>}</h1>
-          <p>{portal === 'admin' ? 'Approvals, reports, staff, and college setup in one place.' : 'Attendance, tasks, leave, and projects for your college team.'}</p>
+          <p>{portal === 'admin' ? 'Approvals, reports, staff, and college setup in one place.' : 'Attendance, timetable, and leave for your college team.'}</p>
         </div>
         <div className="login-art-note"><ShieldCheck size={17} />{portal === 'admin' ? 'Authorized administrators only' : 'New staff can register with their College ID'}</div>
         <div className="art-shape art-shape-one" />
@@ -3071,207 +3071,6 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
           )}
         </section>
       )}
-    </div>
-  )
-}
-
-type ProjectEntry = {
-  id: number
-  name: string
-  description: string | null
-  status: string
-  department: string | null
-  owner: string | null
-  can_manage: boolean
-}
-type TaskStatus = 'todo' | 'in_progress' | 'completed'
-type TaskEntry = {
-  id: number
-  title: string
-  description: string | null
-  project_id: number | null
-  project_name: string | null
-  assignee_id: number
-  assignee_name: string
-  assigned_by_name: string | null
-  due_date: string | null
-  status: TaskStatus
-  progress: number
-}
-
-export function ProjectsPage({ user, navigate }: { user: User; navigate: (page: string, projectId?: number) => void }) {
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const { data: projects, error: loadError, loading, reload } = useReloadable(
-    () => fetchJson<ProjectEntry[]>('/projects'),
-    'projects',
-  )
-
-  async function createProject(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await api.post('/projects', { name, description })
-      setName('')
-      setDescription('')
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function updateProjectStatus(projectId: number, status: 'active' | 'on_hold' | 'completed') {
-    setError('')
-    try {
-      await api.patch(`/projects/${projectId}`, { status })
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-      await reload()
-    }
-  }
-
-  return (
-    <div className="page-content">
-      <PageHeading eyebrow="COLLEGE WORK" title="Projects" description="Keep faculty initiatives and their assigned tasks together." />
-      {(error || loadError) && <ErrorBanner message={error || loadError} />}
-      {isManager(user.role) && <section className="panel">
-        <div className="panel-heading"><div><h3>New project</h3><p className="muted">HOD projects are automatically assigned to your department.</p></div><FolderOpen size={18} className="panel-icon" /></div>
-        <form className="form-grid" onSubmit={(event) => void createProject(event)}>
-          <label>Project name<input value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} /></label>
-          <label>Description<input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} /></label>
-          <div className="full-field"><button className="button button-primary" disabled={busy}>{busy ? 'Creating…' : 'Create project'} <ChevronRight size={15} /></button></div>
-        </form>
-      </section>}
-      <section className="panel">
-        <div className="panel-heading"><div><h3>College projects</h3><p className="muted">{projects?.length || 0} projects</p></div></div>
-        {loading ? <Loading /> : projects?.length ? <div className="project-grid">
-          {projects.map((project) => <article className="project-card" key={project.id}>
-            <div className="project-card-top"><span className="project-icon"><FolderOpen size={18} /></span>{project.can_manage ? <select aria-label={`Status for ${project.name}`} value={project.status} onChange={(event) => void updateProjectStatus(project.id, event.target.value as 'active' | 'on_hold' | 'completed')}><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option></select> : <StatusBadge status={project.status} />}</div>
-            <h3>{project.name}</h3>
-            <p>{project.description || 'No description provided.'}</p>
-            <div className="project-meta"><span>{project.department || 'College-wide'}</span><span>Owner: {project.owner || '—'}</span></div>
-            <button className="button button-link button-compact" onClick={() => navigate('tasks', project.id)}>View linked tasks</button>
-          </article>)}
-        </div> : <EmptyState icon={FolderOpen} title="No projects yet" detail="Projects created by your college will appear here." />}
-      </section>
-    </div>
-  )
-}
-
-function TaskRow({ task, onSave }: { task: TaskEntry; onSave: (id: number, status: TaskStatus, progress: number) => Promise<{ status: TaskStatus; progress: number } | null> }) {
-  const [status, setStatus] = useState<TaskStatus>(task.status)
-  const [progress, setProgress] = useState(task.progress)
-  const [busy, setBusy] = useState(false)
-  async function save() {
-    setBusy(true)
-    try {
-      const saved = await onSave(task.id, status, progress)
-      if (saved) {
-        setStatus(saved.status)
-        setProgress(saved.progress)
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <article className="task-card">
-      <div className="task-card-main">
-        <div className="task-card-title"><strong>{task.title}</strong><StatusBadge status={task.status} /></div>
-        <p>{task.description || 'No details provided.'}</p>
-        <div className="task-meta"><span>{task.project_name || 'No project'}</span><span>Assigned to {task.assignee_name}</span><span>{task.due_date ? `Due ${new Date(`${task.due_date}T12:00:00`).toLocaleDateString()}` : 'No due date'}</span></div>
-        <div className="task-progress"><div className="task-progress-label"><span>Progress</span><strong>{progress}%</strong></div><input aria-label={`Progress for ${task.title}`} type="range" min="0" max="100" step="5" value={progress} onChange={(event) => setProgress(Number(event.target.value))} /></div>
-      </div>
-      <div className="task-card-actions">
-        <select aria-label={`Status for ${task.title}`} value={status} onChange={(event) => setStatus(event.target.value as TaskStatus)}>
-          <option value="todo">To do</option><option value="in_progress">In progress</option><option value="completed">Completed</option>
-        </select>
-        <button className="button button-secondary" disabled={busy || (status === task.status && progress === task.progress)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save update'}</button>
-      </div>
-    </article>
-  )
-}
-
-export function TasksPage({ user, selectedProjectId }: { user: User; selectedProjectId: number | null }) {
-  const manager = isManager(user.role)
-  const [scope, setScope] = useState<'assigned_to_me' | 'assigned_by_me' | 'all'>(manager ? 'all' : 'assigned_to_me')
-  const [projectFilter, setProjectFilter] = useState(selectedProjectId ? String(selectedProjectId) : '')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [newTask, setNewTask] = useState({ title: '', description: '', project_id: '', assignee_id: '', due_date: '' })
-  const taskQueryKey = `${scope}:${projectFilter}`
-  const { data: tasks, error: taskLoadError, loading, reload } = useReloadable(
-    () => fetchJson<TaskEntry[]>('/tasks', projectFilter ? { scope, project_id: projectFilter } : { scope }),
-    taskQueryKey,
-  )
-  const { data: projects } = useReloadable(() => fetchJson<ProjectEntry[]>('/projects'), 'task-projects')
-  const { data: directory } = useReloadable(() => fetchJson<DirectoryEntry[]>('/directory'), 'task-directory')
-  const assignablePeople = (directory || []).filter((person) =>
-    user.role !== 'hod' || person.department_id === user.department_id,
-  )
-
-  async function createTask(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await api.post('/tasks', {
-        title: newTask.title,
-        description: newTask.description || null,
-        project_id: newTask.project_id ? Number(newTask.project_id) : null,
-        assignee_id: Number(newTask.assignee_id),
-        due_date: newTask.due_date || null,
-      })
-      setNewTask({ title: '', description: '', project_id: '', assignee_id: '', due_date: '' })
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function updateTask(id: number, status: TaskStatus, progress: number): Promise<{ status: TaskStatus; progress: number } | null> {
-    setError('')
-    try {
-      const { data } = await api.patch<{ status: TaskStatus; progress: number }>(`/tasks/${id}`, { status, progress })
-      await reload()
-      return data
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-      return null
-    }
-  }
-
-  return (
-    <div className="page-content">
-      <PageHeading eyebrow="COLLEGE WORK" title={manager ? 'Task management' : 'My tasks'} description="See assignments, due dates, linked projects, and progress." />
-      {(error || taskLoadError) && <ErrorBanner message={error || taskLoadError} />}
-      {manager && <section className="panel">
-        <div className="panel-heading"><div><h3>Assign a task</h3><p className="muted">Choose a faculty or staff member in your authorized scope.</p></div><ListChecks size={18} className="panel-icon" /></div>
-        <form className="form-grid" onSubmit={(event) => void createTask(event)}>
-          <label>Task name<input value={newTask.title} onChange={(event) => setNewTask({ ...newTask, title: event.target.value })} required maxLength={255} /></label>
-          <label>Assigned to<select value={newTask.assignee_id} onChange={(event) => setNewTask({ ...newTask, assignee_id: event.target.value })} required><option value="" disabled>Select person</option>{assignablePeople.map((person) => <option key={person.id} value={person.id}>{person.full_name} · {person.department || 'No department'}</option>)}</select></label>
-          <label>Project<select value={newTask.project_id} onChange={(event) => setNewTask({ ...newTask, project_id: event.target.value })}><option value="">No linked project</option>{(projects || []).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-          <label>Due date<input type="date" value={newTask.due_date} onChange={(event) => setNewTask({ ...newTask, due_date: event.target.value })} /></label>
-          <label className="full-field">Task details<textarea rows={2} value={newTask.description} onChange={(event) => setNewTask({ ...newTask, description: event.target.value })} maxLength={4000} /></label>
-          <div className="full-field"><button className="button button-primary" disabled={busy || !assignablePeople.length}>{busy ? 'Assigning…' : 'Assign task'} <ChevronRight size={15} /></button></div>
-        </form>
-      </section>}
-      <section className="panel">
-        <div className="task-list-heading">
-          <div><h3>{scope === 'assigned_to_me' ? 'Assigned to me' : scope === 'assigned_by_me' ? 'Assigned by me' : 'All department tasks'}</h3><p className="muted">{tasks?.length || 0} tasks</p></div>
-          <div className="task-filters"><label className="scope-select">Show<select value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="assigned_to_me">Assigned to me</option>{manager && <><option value="assigned_by_me">Assigned by me</option><option value="all">All tasks in scope</option></>}</select></label><label className="scope-select">Project<select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">All projects</option>{(projects || []).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label></div>
-        </div>
-        {loading ? <Loading /> : tasks?.length ? <div className="task-list">{tasks.map((task) => <TaskRow key={task.id} task={task} onSave={updateTask} />)}</div> : <EmptyState icon={ListChecks} title="No tasks found" detail="New assignments will appear here." />}
-      </section>
     </div>
   )
 }

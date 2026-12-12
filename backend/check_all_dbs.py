@@ -1,7 +1,11 @@
+import os
 import sqlite3
 
 for p in [r'c:\Users\krish\Downloads\attendease\attendease\attendance.db', r'c:\Users\krish\Downloads\attendease\attendease\backend\attendance.db']:
     print(f"=== {p} ===")
+    if not os.path.isfile(p):
+        print("Database file not found; skipping.")
+        continue
     conn = sqlite3.connect(p)
     cur = conn.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table'")

@@ -13,7 +13,6 @@ AttendEase is a college attendance web app for visiting faculty and staff. It us
 - Admin-managed weekly timetables and faculty/staff additional-lecture requests with department-scoped approval.
 - Visiting faculty and staff accounts, departments, and working shifts.
 - A searchable college faculty directory with email and phone links.
-- College projects and assigned tasks with due dates, project links, and progress updates.
 - Leave requests, approvals, notifications, and daily attendance CSV reports.
 - Role-based screens for faculty/staff, HODs, and the college administrator.
 
@@ -121,12 +120,11 @@ Open the local address printed by Vite (usually `http://localhost:5173`). Staff 
 
 Share the college code only with people who should join the college. Use **People & setup** to create departments and working shifts, **Timetable** to assign recurring lectures, and **Approvals** to review face enrollments. Use **Additional lectures** to review extra-class requests. Faculty and staff see their schedule and requests in the user portal. Payments are not included in the user dashboard.
 
-## Tests
+## Validation
 
 From `backend`:
 
 ```powershell
-.\.venv-py312\Scripts\python.exe -m pytest -q
 .\.venv-py312\Scripts\python.exe -m alembic check
 ```
 
@@ -139,4 +137,4 @@ From `frontend`:
 
 ## Notes
 
-Without a MySQL `DATABASE_URL`, the backend falls back to `backend\attendease_dev.db` (SQLite). Keep `.env` files, database files, virtual environment, and `frontend\node_modules` when cleaning project files. Do not use this MVP for production attendance enforcement without appropriate security, privacy, accessibility, email verification, backup, and operational reviews.
+Without a MySQL `DATABASE_URL`, the backend falls back to `backend\attendease_dev.db` (SQLite). Keep that file if you rely on the SQLite fallback, along with `.env` files, the virtual environment, and `frontend\node_modules` when cleaning project files. Do not use this MVP for production attendance enforcement without appropriate security, privacy, accessibility, email verification, backup, and operational reviews.

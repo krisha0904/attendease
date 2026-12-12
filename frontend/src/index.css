@@ -1132,186 +1132,6 @@ textarea {
   color: var(--teal-dark);
 }
 
-.project-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.project-card {
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: #fbfcfc;
-}
-
-.project-card-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.project-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  color: var(--teal);
-  border-radius: 9px;
-  background: #edf7f6;
-}
-
-.project-card h3 {
-  margin: 13px 0 5px;
-  color: #33464d;
-  font: 700 14px Manrope, sans-serif;
-}
-
-.project-card p {
-  min-height: 32px;
-  margin: 0;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.project-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  color: #879599;
-  border-top: 1px solid var(--line);
-  font-size: 9px;
-}
-
-.project-meta span:last-child {
-  text-align: right;
-}
-
-.project-card>.button {
-  margin-top: 9px;
-}
-
-.task-list-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  margin-bottom: 14px;
-}
-
-.task-list-heading h3 {
-  margin: 0;
-  color: var(--ink);
-  font: 700 15px/1.4 Manrope, sans-serif;
-}
-
-.task-list-heading p {
-  margin: 4px 0 0;
-}
-
-.task-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.scope-select {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.scope-select select {
-  width: auto;
-  min-width: 150px;
-}
-
-.task-list {
-  display: grid;
-  gap: 10px;
-}
-
-.task-card {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 15px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: #fff;
-}
-
-.task-card-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.task-card-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px;
-}
-
-.task-card-title strong {
-  color: #33464d;
-  font-size: 12px;
-}
-
-.task-card-main>p {
-  margin: 7px 0;
-  color: #74838a;
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.task-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px 14px;
-  color: #93a0a4;
-  font-size: 9px;
-}
-
-.task-progress {
-  max-width: 420px;
-  margin-top: 12px;
-}
-
-.task-progress-label {
-  display: flex;
-  justify-content: space-between;
-  color: #829196;
-  font-size: 9px;
-}
-
-.task-progress-label strong {
-  color: var(--teal-dark);
-}
-
-.task-progress input[type="range"] {
-  min-height: 18px;
-  padding: 0;
-  accent-color: var(--teal);
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.task-card-actions {
-  display: grid;
-  align-content: start;
-  gap: 7px;
-  min-width: 140px;
-}
-
-.task-card-actions select {
-  min-width: 140px;
-}
-
 .enrollment-panel {
   display: grid;
   grid-template-columns: 58px 1fr;
@@ -3348,10 +3168,6 @@ textarea {
     grid-template-columns: 1fr;
   }
 
-  .project-grid {
-    grid-template-columns: 1fr;
-  }
-
   .form-grid {
     grid-template-columns: 1fr 1fr;
   }
@@ -3367,19 +3183,6 @@ textarea {
 
   .review-actions {
     align-self: flex-end;
-  }
-
-  .task-card {
-    flex-direction: column;
-  }
-
-  .task-card-actions {
-    grid-template-columns: 1fr auto;
-    align-items: center;
-  }
-
-  .task-card-actions select {
-    min-width: 0;
   }
 
   .report-controls {
@@ -3523,11 +3326,6 @@ textarea {
 
   .full-field {
     grid-column: auto;
-  }
-
-  .task-list-heading {
-    align-items: flex-start;
-    flex-direction: column;
   }
 
   .topbar-user .icon-button {
