@@ -603,7 +603,7 @@ class AttendanceActionRequest(BaseModel):
     face_proof_token: str | None = Field(default=None, min_length=20, max_length=2000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    accuracy: float | None = Field(default=None, gt=0, le=5000)
+    accuracy: float | None = Field(default=None, ge=0, le=500_000)
     idempotency_key: str = Field(min_length=16, max_length=80)
 
     @model_validator(mode="after")
@@ -631,7 +631,7 @@ class LectureAttendanceActionRequest(BaseModel):
     face_proof_token: str | None = Field(default=None, min_length=20, max_length=2000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    accuracy: float | None = Field(default=None, gt=0, le=5000)
+    accuracy: float | None = Field(default=None, ge=0, le=500_000)
     idempotency_key: str = Field(min_length=16, max_length=80)
 
     @model_validator(mode="after")
@@ -660,7 +660,7 @@ class FaceStepVerifyRequest(BaseModel):
 class LocationCheckRequest(BaseModel):
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    accuracy: float | None = Field(default=None, gt=0, le=5000)
+    accuracy: float | None = Field(default=None, ge=0, le=500_000)
     action: str = Field(default="punch_in")
 
 
@@ -1220,6 +1220,7 @@ def _verify_face(
     request: Request,
     *,
     enrollment: bool = False,
+    raise_on_mismatch: bool = True,
 ) -> tuple[bool, float, float | None, object]:
     liveness_score = _verify_liveness(db, user, action, token, frames, request)
     template = None
@@ -1277,9 +1278,12 @@ def _verify_face(
         liveness_passed=True,
         failure_reason=None if matched else "face_match_failed",
     )
-    if not matched:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Face verification failed.")
-    return True, score, liveness_score, current_embedding
+    if not matched and raise_on_mismatch:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Face verification failed: captured face does not match your enrolled template. Retry in clear lighting or re-enroll your face in Biometrics.",
+        )
+    return bool(matched), score, liveness_score, current_embedding
 
 
 def _make_face_proof_token(user: models.User, action: str) -> str:
@@ -3466,6 +3470,7 @@ def create_app() -> FastAPI:
             frames=payload.frames,
             face_image=payload.face_image_base64,
             request=request,
+            raise_on_mismatch=False,
         )
 
         policy = _active_policy(db, user.college_id)
@@ -4686,6 +4691,7 @@ def create_app() -> FastAPI:
             models.WeeklyLecture.college_id == user.college_id,
             models.WeeklyLecture.day_of_week == weekday,
             models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == today),
             or_(models.WeeklyLecture.user_id == user.id, models.WeeklyLecture.substitute_faculty_id == user.id)
         ).all()
 
@@ -4740,7 +4746,7 @@ def create_app() -> FastAPI:
             div_title = f"Semester {sem}" if sem else "Section A"
 
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = (st_dt + timedelta(minutes=15)).strftime("%I:%M %p")
+            win_end = et_dt.strftime("%I:%M %p")
             punch_win_str = f"{win_start} – {win_end}"
 
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
@@ -4752,6 +4758,7 @@ def create_app() -> FastAPI:
                 "lecture_number": idx + 1,
                 "source_type": "weekly",
                 "schedule_id": w.id,
+                "lecture_date": today.isoformat(),
                 "subject": subj_title,
                 "course_name": course_title or "BCA",
                 "semester": sem,
@@ -4769,6 +4776,7 @@ def create_app() -> FastAPI:
                 "status": item_status,
                 "can_punch_in": can_in,
                 "can_punch_out": can_out,
+                "punch_out_window_closed": bool(rec is not None and rec.punch_in_time is not None and rec.punch_out_time is None and now > et_dt + timedelta(minutes=punch_out_win)),
                 "punch_in_time": rec.punch_in_time.strftime("%I:%M %p") if (rec and rec.punch_in_time) else None,
                 "punch_out_time": rec.punch_out_time.strftime("%I:%M %p") if (rec and rec.punch_out_time) else None,
             })
@@ -4797,7 +4805,7 @@ def create_app() -> FastAPI:
                 item_status = "scheduled"
 
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = (st_dt + timedelta(minutes=15)).strftime("%I:%M %p")
+            win_end = et_dt.strftime("%I:%M %p")
             punch_win_str = f"{win_start} – {win_end}"
 
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
@@ -4809,6 +4817,7 @@ def create_app() -> FastAPI:
                 "lecture_number": len(weekly) + idx + 1,
                 "source_type": "additional",
                 "schedule_id": a.id,
+                "lecture_date": today.isoformat(),
                 "subject": a.subject,
                 "course_name": "Additional Lecture",
                 "semester": None,
@@ -4826,6 +4835,7 @@ def create_app() -> FastAPI:
                 "status": item_status,
                 "can_punch_in": can_in,
                 "can_punch_out": can_out,
+                "punch_out_window_closed": bool(rec is not None and rec.punch_in_time is not None and rec.punch_out_time is None and now > et_dt + timedelta(minutes=punch_out_win)),
                 "punch_in_time": rec.punch_in_time.strftime("%I:%M %p") if (rec and rec.punch_in_time) else None,
                 "punch_out_time": rec.punch_out_time.strftime("%I:%M %p") if (rec and rec.punch_out_time) else None,
             })
@@ -4844,6 +4854,7 @@ def create_app() -> FastAPI:
             models.WeeklyLecture.college_id == user.college_id,
             models.WeeklyLecture.day_of_week == tomorrow_weekday,
             models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == tomorrow),
             or_(models.WeeklyLecture.user_id == user.id, models.WeeklyLecture.substitute_faculty_id == user.id)
         ).all()
         tomorrow_addl = db.query(models.AdditionalLectureRequest).filter(
@@ -4863,7 +4874,7 @@ def create_app() -> FastAPI:
             st_dt = datetime.combine(tomorrow, w.start_time)
             et_dt = datetime.combine(tomorrow, w.end_time)
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = (st_dt + timedelta(minutes=15)).strftime("%I:%M %p")
+            win_end = et_dt.strftime("%I:%M %p")
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
             hrs = dur_mins // 60
             rem_mins = dur_mins % 60
@@ -4899,7 +4910,7 @@ def create_app() -> FastAPI:
             st_dt = datetime.combine(tomorrow, st)
             et_dt = datetime.combine(tomorrow, et)
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = (st_dt + timedelta(minutes=15)).strftime("%I:%M %p")
+            win_end = et_dt.strftime("%I:%M %p")
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
             hrs = dur_mins // 60
             rem_mins = dur_mins % 60
@@ -4944,7 +4955,10 @@ def create_app() -> FastAPI:
         weekly_schedule = []
         for d_idx, d_name in enumerate(day_names):
             d_date = week_start + timedelta(days=d_idx)
-            day_lecs = [w for w in all_weekly_lectures if w.day_of_week == d_idx]
+            day_lecs = [
+                w for w in all_weekly_lectures
+                if w.day_of_week == d_idx and (w.lecture_date is None or w.lecture_date == d_date)
+            ]
 
             # Query attendance records for that day to know actual status (completed, punched in, missed, scheduled)
             day_records = db.query(models.LectureAttendanceRecord).filter(
@@ -6958,7 +6972,7 @@ def create_app() -> FastAPI:
             temp_loc_req = AttendanceActionRequest(
                 latitude=payload.latitude,
                 longitude=payload.longitude,
-                accuracy=payload.accuracy or 10.0,
+                accuracy=payload.accuracy,
                 idempotency_key=payload.idempotency_key,
             )
             _verify_location(db, user, f"lecture_{action}", temp_loc_req)

@@ -86,17 +86,23 @@ api.interceptors.response.use(
     const request = error.config as (InternalAxiosRequestConfig & { retried?: boolean }) | undefined
     const refreshToken = getRefreshToken()
     const url = request?.url || ''
+    const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
+    const detailText = typeof detail === 'string' ? detail : ''
     const isAuthLoginOrRefresh =
       url.includes('/auth/login') ||
       url.includes('/auth/admin-login') ||
       url.includes('/auth/refresh') ||
       url.includes('/auth/otp/')
+    const isBiometricFailure =
+      url.includes('/biometrics/') ||
+      /liveness|face|biometric/i.test(detailText)
 
     if (
       error.response?.status !== 401
       || !request
       || request.retried
       || isAuthLoginOrRefresh
+      || (isBiometricFailure && detailText !== 'Authentication required.')
       || !refreshToken
     ) {
       return Promise.reject(error)
@@ -129,6 +135,12 @@ export function errorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as { detail?: unknown } | undefined
     if (typeof data?.detail === 'string') return data.detail
+    if (Array.isArray(data?.detail)) {
+      const msgs = data.detail
+        .map((item) => (typeof item === 'object' && item && 'msg' in item ? String((item as { msg: unknown }).msg) : ''))
+        .filter(Boolean)
+      if (msgs.length) return msgs.join('; ')
+    }
     return error.message || 'The request could not be completed.'
   }
   if (error instanceof Error) return error.message

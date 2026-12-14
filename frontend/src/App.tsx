@@ -14,6 +14,7 @@ import { FacultyBiometricsPage } from './FacultyBiometricsPage'
 import { FacultyAvailabilityPage } from './FacultyAvailabilityPage'
 import { FacultyCorrectionsPage } from './FacultyCorrectionsPage'
 import { TimesheetPage } from './TimesheetPage'
+import { PunchVerificationModal, type PunchActionType, type PunchSuccessResult } from './PunchVerificationModal'
 
 type Role = 'super_admin' | 'college_admin' | 'hod' | 'attendance_manager' | 'read_only_admin' | 'faculty' | 'staff'
 type Portal = 'admin' | 'user'
@@ -639,7 +640,6 @@ export function UserDashboard({ user, navigate }: { user: User; navigate: (page:
       return priority(right.type) - priority(left.type)
         || (right.created_at || '').localeCompare(left.created_at || '')
     })[0]
-  const [lectureChallenge, setLectureChallenge] = useState<Challenge | null>(null)
   const [activeLectureAction, setActiveLectureAction] = useState<{
     schedule: LectureScheduleItem
     action: 'punch_in' | 'punch_out'
@@ -649,8 +649,17 @@ export function UserDashboard({ user, navigate }: { user: User; navigate: (page:
   const [lectureActionMessage, setLectureActionMessage] = useState('')
   const [notificationBusy, setNotificationBusy] = useState(false)
   const [notificationActionError, setNotificationActionError] = useState('')
+  const [policyFlags, setPolicyFlags] = useState<Policy>({
+    require_face_for_punch_in: true,
+    require_face_for_punch_out: true,
+    require_face_for_breaks: false,
+    require_gps_for_punch_in: true,
+    require_gps_for_punch_out: true,
+    require_gps_for_breaks: false,
+  })
 
   useEffect(() => {
+    api.get<Policy>('/attendance/policy').then((res) => setPolicyFlags(res.data)).catch(() => {})
     const timer = window.setInterval(reloadOverview, 30_000)
     return () => window.clearInterval(timer)
   }, [reloadOverview])
@@ -668,46 +677,53 @@ export function UserDashboard({ user, navigate }: { user: User; navigate: (page:
     }
   }
 
-  async function beginLectureAction(schedule: LectureScheduleItem, action: 'punch_in' | 'punch_out') {
+  function beginLectureAction(schedule: LectureScheduleItem, action: 'punch_in' | 'punch_out') {
     setLectureActionError('')
     setLectureActionMessage('')
     setActiveLectureAction({ schedule, action })
-    setLectureActionBusy(true)
-    try {
-      const { data: challenge } = await api.post<Challenge>('/biometrics/challenge', { action })
-      setLectureChallenge(challenge)
-    } catch (requestError) {
-      setLectureActionError(errorMessage(requestError))
-      setActiveLectureAction(null)
-    } finally {
-      setLectureActionBusy(false)
-    }
   }
 
-  async function submitLectureAction(frames: string[]) {
-    if (!activeLectureAction || !lectureChallenge) return
+  async function submitLectureAction(payload: {
+    face_proof_token?: string
+    latitude?: number
+    longitude?: number
+    accuracy?: number
+    idempotency_key: string
+  }): Promise<PunchSuccessResult> {
+    if (!activeLectureAction) {
+      throw new Error('No lecture selected.')
+    }
     setLectureActionBusy(true)
     setLectureActionError('')
     try {
-      await api.post(`/lecture-attendance/${activeLectureAction.action}`, {
+      const { data: resp } = await api.post<{
+        punch_in_time: string | null
+        punch_out_time: string | null
+        worked_minutes?: number
+        punch_in_face_verified?: boolean
+        punch_out_face_verified?: boolean
+      }>(`/lecture-attendance/${activeLectureAction.action}`, {
         source_type: activeLectureAction.schedule.source_type,
         schedule_id: activeLectureAction.schedule.schedule_id,
         lecture_date: activeLectureAction.schedule.lecture_date,
-        challenge_token: lectureChallenge.challenge_token,
-        frames,
-        face_image_base64: frames[frames.length - 1],
-        idempotency_key: crypto.randomUUID(),
+        face_proof_token: payload.face_proof_token,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        accuracy: payload.accuracy,
+        idempotency_key: payload.idempotency_key,
       })
-      setLectureActionMessage(
-        `${activeLectureAction.action === 'punch_in' ? 'Lecture punch in' : 'Lecture punch out'} recorded for ${activeLectureAction.schedule.subject}.`,
-      )
-      setActiveLectureAction(null)
-      setLectureChallenge(null)
-      reloadOverview()
-    } catch (requestError) {
-      setLectureActionError(errorMessage(requestError))
-      setActiveLectureAction(null)
-      setLectureChallenge(null)
+      return {
+        action: activeLectureAction.action,
+        subjectLabel: activeLectureAction.schedule.subject,
+        punch_in_time: resp.punch_in_time,
+        punch_out_time: resp.punch_out_time,
+        worked_minutes: resp.worked_minutes,
+        face_verified:
+          activeLectureAction.action === 'punch_in'
+            ? resp.punch_in_face_verified ?? true
+            : resp.punch_out_face_verified ?? true,
+        gps_verified: payload.latitude !== undefined && payload.longitude !== undefined,
+      }
     } finally {
       setLectureActionBusy(false)
     }
@@ -831,12 +847,34 @@ export function UserDashboard({ user, navigate }: { user: User; navigate: (page:
           <button className="button button-secondary" disabled={notificationBusy} onClick={() => void dismissNotification(importantNotification.id)}>{notificationBusy ? 'Marking…' : 'Mark as read'}</button>
         </div>
       </aside>}
-      {lectureChallenge && activeLectureAction && <CaptureDialog
-        instruction={lectureChallenge.instruction}
-        busy={lectureActionBusy}
-        onCancel={() => { setActiveLectureAction(null); setLectureChallenge(null) }}
-        onCapture={(frames) => void submitLectureAction(frames)}
-      />}
+      {activeLectureAction && (
+        <PunchVerificationModal
+          userFullName={user.full_name}
+          action={activeLectureAction.action}
+          mode="lecture"
+          subjectLabel={activeLectureAction.schedule.subject}
+          requireFace={
+            activeLectureAction.action === 'punch_in'
+              ? policyFlags.require_face_for_punch_in
+              : policyFlags.require_face_for_punch_out
+          }
+          requireGps={
+            activeLectureAction.action === 'punch_in'
+              ? policyFlags.require_gps_for_punch_in
+              : policyFlags.require_gps_for_punch_out
+          }
+          onCancel={() => setActiveLectureAction(null)}
+          onSubmitPunch={submitLectureAction}
+          onComplete={(res) => {
+            const subject = res.subjectLabel || activeLectureAction?.schedule.subject || 'lecture'
+            setLectureActionMessage(
+              `${res.action === 'punch_in' ? 'Lecture punch in' : 'Lecture punch out'} recorded for ${subject}.`,
+            )
+            setActiveLectureAction(null)
+            reloadOverview()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -957,18 +995,37 @@ export function getLocation(): Promise<{ latitude: number; longitude: number; ac
       reject(new Error('Location services are unavailable in this browser.'))
       return
     }
+    const formatGeoError = (error: GeolocationPositionError) => {
+      if (error.code === error.PERMISSION_DENIED) {
+        return new Error('Location permission denied. Please allow location access in your browser and refresh.')
+      }
+      if (error.code === error.TIMEOUT) {
+        return new Error('Location request timed out. Please ensure device location is enabled and try refreshing.')
+      }
+      return new Error(error.message || 'Could not verify your location.')
+    }
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
-      (error) => reject(new Error(error.message || 'Could not verify your location.')),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 },
+      (error) => {
+        if (error.code === error.TIMEOUT || error.code === error.POSITION_UNAVAILABLE) {
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
+            (fallbackErr) => reject(formatGeoError(fallbackErr)),
+            { enableHighAccuracy: false, maximumAge: 15_000, timeout: 10_000 },
+          )
+          return
+        }
+        reject(formatGeoError(error))
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 },
     )
   })
 }
 
 function AttendancePage() {
+  const currentUser = getStoredUser<User>()
   const [record, setRecord] = useState<Attendance | null>(null)
-  const [challenge, setChallenge] = useState<Challenge | null>(null)
-  const [activeAction, setActiveAction] = useState<string | null>(null)
+  const [activeAction, setActiveAction] = useState<PunchActionType | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [message, setMessage] = useState('')
@@ -991,55 +1048,58 @@ function AttendancePage() {
     return policy.require_face_for_breaks && type === 'face' || policy.require_gps_for_breaks && type === 'gps'
   }
 
-  async function beginAction(action: string) {
+  function beginAction(action: PunchActionType) {
     setActionError('')
     setMessage('')
     setActiveAction(action)
-    try {
-      if (required(action, 'face')) {
-        const { data } = await api.post<Challenge>('/biometrics/challenge', { action })
-        setChallenge(data)
-      } else {
-        setChallenge(null)
-        await submitAction(action, [])
-      }
-    } catch (requestError) {
-      setActionError(errorMessage(requestError))
-      setActiveAction(null)
-    }
   }
 
-  async function submitAction(action: string, frames: string[]) {
+  async function submitAction(
+    action: PunchActionType,
+    payload: {
+      face_proof_token?: string
+      latitude?: number
+      longitude?: number
+      accuracy?: number
+      idempotency_key: string
+    },
+  ): Promise<PunchSuccessResult> {
     setBusy(true)
     setActionError('')
     try {
-      const location = required(action, 'gps') ? await getLocation() : {}
-      const faceFields = required(action, 'face') && challenge
-        ? { challenge_token: challenge.challenge_token, frames, face_image_base64: frames[frames.length - 1] }
-        : {}
-      const { data } = await api.post<Attendance>(`/attendance/${action}`, {
-        ...location,
-        ...faceFields,
-        idempotency_key: crypto.randomUUID(),
+      const { data: resp } = await api.post<Attendance & {
+        punch_in_full?: string | null
+        punch_out_full?: string | null
+        punch_in_face_verified?: boolean
+        punch_out_face_verified?: boolean
+        punch_in_gps_verified?: boolean
+        punch_out_gps_verified?: boolean
+      }>(`/attendance/${action}`, {
+        ...payload,
       })
-      setRecord(data)
-      setMessage(`${action.replaceAll('_', ' ')} recorded successfully.`)
-      setActiveAction(null)
-      setChallenge(null)
-    } catch (requestError) {
-      setActionError(errorMessage(requestError))
+      setRecord(resp)
+      return {
+        action,
+        punch_in_time: resp.punch_in_full || resp.punch_in_time,
+        punch_out_time: resp.punch_out_full || resp.punch_out_time,
+        worked_minutes: resp.net_working_minutes,
+        face_verified:
+          action === 'punch_in' ? resp.punch_in_face_verified : resp.punch_out_face_verified,
+        gps_verified:
+          action === 'punch_in' ? resp.punch_in_gps_verified : resp.punch_out_gps_verified,
+      }
     } finally {
       setBusy(false)
     }
   }
 
   const actions = useMemo(() => {
-    if (!shownRecord || shownRecord.status === 'absent') return [{ action: 'punch_in', label: 'Start my day', icon: Clock3 }]
+    if (!shownRecord || shownRecord.status === 'absent') return [{ action: 'punch_in' as PunchActionType, label: 'Start my day', icon: Clock3 }]
     if (shownRecord.status === 'present') return [
-      { action: 'break_start', label: 'Start a break', icon: Clock3 },
-      { action: 'punch_out', label: 'End my day', icon: LogOut },
+      { action: 'break_start' as PunchActionType, label: 'Start a break', icon: Clock3 },
+      { action: 'punch_out' as PunchActionType, label: 'End my day', icon: LogOut },
     ]
-    if (shownRecord.status === 'on_break') return [{ action: 'break_end', label: 'End my break', icon: Clock3 }]
+    if (shownRecord.status === 'on_break') return [{ action: 'break_end' as PunchActionType, label: 'End my break', icon: Clock3 }]
     return []
   }, [shownRecord])
 
@@ -1061,9 +1121,23 @@ function AttendancePage() {
           </div>
           <section className="panel action-panel">
             <div className="panel-heading"><div><h3>Attendance actions</h3><p className="muted">Use the buttons to record your campus attendance.</p></div><span className="secure-label"><ShieldCheck size={15} /> Logged securely</span></div>
-            {actions.length ? <div className="action-buttons">{actions.map(({ action, label, icon: Icon }) => <button key={action} className={`button ${action === 'punch_out' ? 'button-secondary' : 'button-primary'}`} disabled={busy || activeAction !== null} onClick={() => void beginAction(action)}><Icon size={17} />{label}</button>)}</div> : <div className="empty-state"><Check size={25} /><strong>Your attendance for today is complete</strong><span>Check your attendance history for recorded details.</span></div>}
+            {actions.length ? <div className="action-buttons">{actions.map(({ action, label, icon: Icon }) => <button key={action} className={`button ${action === 'punch_out' ? 'button-secondary' : 'button-primary'}`} disabled={busy || activeAction !== null} onClick={() => beginAction(action)}><Icon size={17} />{label}</button>)}</div> : <div className="empty-state"><Check size={25} /><strong>Your attendance for today is complete</strong><span>Check your attendance history for recorded details.</span></div>}
           </section>
-          {activeAction && challenge && <CaptureDialog instruction={challenge.instruction} busy={busy} onCancel={() => { setActiveAction(null); setChallenge(null) }} onCapture={(frames) => void submitAction(activeAction, frames)} />}
+          {activeAction && (
+            <PunchVerificationModal
+              userFullName={currentUser?.full_name || 'Faculty'}
+              action={activeAction}
+              mode="workday"
+              requireFace={required(activeAction, 'face')}
+              requireGps={required(activeAction, 'gps')}
+              onCancel={() => setActiveAction(null)}
+              onSubmitPunch={(payload) => submitAction(activeAction, payload)}
+              onComplete={() => {
+                setMessage(`${activeAction.replaceAll('_', ' ')} recorded successfully.`)
+                setActiveAction(null)
+              }}
+            />
+          )}
         </>
       )}
     </div>

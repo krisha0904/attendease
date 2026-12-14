@@ -56,6 +56,7 @@ interface LectureItem {
   lecture_number: number
   source_type: 'weekly' | 'additional'
   schedule_id: number
+  lecture_date?: string
   subject: string
   course_name: string | null
   semester?: number | null
@@ -73,6 +74,7 @@ interface LectureItem {
   status: 'scheduled' | 'upcoming' | 'punch_in_available' | 'in_progress' | 'completed' | 'late' | 'missed' | 'pending_review' | 'cancelled'
   can_punch_in: boolean
   can_punch_out: boolean
+  punch_out_window_closed?: boolean
   punch_in_time: string | null
   punch_out_time: string | null
 }
@@ -277,7 +279,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
     }>(`/lecture-attendance/${activePunch.action}`, {
       source_type: activePunch.lecture.source_type,
       schedule_id: activePunch.lecture.schedule_id,
-      lecture_date: todayStr,
+      lecture_date: activePunch.lecture.lecture_date || todayStr,
       face_proof_token: payload.face_proof_token,
       latitude: payload.latitude,
       longitude: payload.longitude,
@@ -718,6 +720,15 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                 <div className="banner banner-success text-xs" style={{ margin: 0, padding: '10px 14px' }}>
                   <CheckCircle2 size={16} /> Lecture completed and attendance logged.
                 </div>
+              ) : nextLec.status === 'in_progress' ? (
+                <div style={{ fontSize: '12px', color: nextLec.punch_out_window_closed ? '#b91c1c' : '#64748b', background: nextLec.punch_out_window_closed ? '#fef2f2' : '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: `1px solid ${nextLec.punch_out_window_closed ? '#fecaca' : '#e2e8f0'}`, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Clock size={15} />
+                  <span>
+                    {nextLec.punch_out_window_closed
+                      ? 'Punch-out window has closed. Submit an attendance correction if needed.'
+                      : 'Lecture is in progress.'}
+                  </span>
+                </div>
               ) : (
                 <div style={{ fontSize: '12px', color: '#64748b', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Clock size={15} />
@@ -1087,8 +1098,9 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
           }}
           onSubmitPunch={handlePunchSubmit}
           onComplete={(res) => {
+            const subj = res.subjectLabel || activePunch?.lecture.subject || 'lecture'
             setActionMsg(
-              `✓ ${res.action === 'punch_in' ? 'Punched In' : 'Punched Out'} successfully for ${activePunch.lecture.subject}!`
+              `✓ ${res.action === 'punch_in' ? 'Punched In' : 'Punched Out'} successfully for ${subj}!`
             )
             setActivePunch(null)
             void loadDashboard()

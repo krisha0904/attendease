@@ -144,14 +144,30 @@ export function PunchVerificationModal({
   // Step 2: Location verification state
   const [coords, setCoords] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null)
   const [locCheck, setLocCheck] = useState<LocationCheckResponse | null>(null)
-  const [locLoading, setLocLoading] = useState<boolean>(false)
+  const [locLoading, setLocLoading] = useState<boolean>(() => !requireFace && requireGps)
   const [locError, setLocError] = useState<string>('')
   const [submitting, setSubmitting] = useState<boolean>(false)
   const [locSecondsLeft, setLocSecondsLeft] = useState<number>(180)
+  const [challengeRefreshing, setChallengeRefreshing] = useState<boolean>(false)
 
   // Step 3: Success state
   const [successResult, setSuccessResult] = useState<PunchSuccessResult | null>(null)
   const [closeSecondsLeft, setCloseSecondsLeft] = useState<number>(5)
+
+  // Keep latest callbacks in refs so countdown timers do not reset on parent re-renders
+  const onCancelRef = useRef(onCancel)
+  const onCompleteRef = useRef(onComplete)
+  const completedRef = useRef(false)
+  useEffect(() => {
+    onCancelRef.current = onCancel
+    onCompleteRef.current = onComplete
+  }, [onCancel, onComplete])
+
+  const completeOnce = useCallback((result: PunchSuccessResult) => {
+    if (completedRef.current) return
+    completedRef.current = true
+    onCompleteRef.current(result)
+  }, [])
 
   const firstName = getFirstName(userFullName)
   const greeting = getGreeting()
@@ -169,80 +185,163 @@ export function PunchVerificationModal({
     streamRef.current = null
   }, [])
 
-  const startCameraAndChallenge = useCallback(async () => {
+  const retakeFace = useCallback(() => {
+    stopCamera()
     setFaceError('')
+    setFaceProofToken(undefined)
     setCapturePhase('ready')
     setCapturedImage('')
     setCapturedFrames([])
-
+    setChallenge(null)
+    setChallengeRefreshing(true)
     const challengeAction = mode === 'lecture' && (action === 'punch_in' || action === 'punch_out')
       ? `lecture_${action}`
       : action
 
-    try {
-      const { data } = await api.post<ChallengeResponse>('/biometrics/challenge', { action: challengeAction })
-      setChallenge(data)
-    } catch (err) {
-      setFaceError(errorMessage(err))
-    }
+    api
+      .post<ChallengeResponse>('/biometrics/challenge', { action: challengeAction })
+      .then((res) => setChallenge(res.data))
+      .catch((err) => setFaceError(errorMessage(err)))
+      .finally(() => setChallengeRefreshing(false))
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setFaceError('Camera access is not available in this browser. Use a supported browser on localhost or HTTPS.')
       return
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+    navigator.mediaDevices
+      .getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       })
-      streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-      }
-    } catch (err) {
-      setFaceError(err instanceof Error ? err.message : 'Camera access was denied.')
-    }
-  }, [action, mode])
+      .then((stream) => {
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          void videoRef.current.play().catch(() => {})
+        }
+      })
+      .catch((err) => {
+        setFaceError(err instanceof Error ? err.message : 'Camera access was denied.')
+      })
+  }, [action, mode, stopCamera])
 
   useEffect(() => {
     if (step !== 'face') {
       stopCamera()
       return
     }
-    let mounted = true
-    if (mounted) {
-      void startCameraAndChallenge()
+    let active = true
+    const challengeAction = mode === 'lecture' && (action === 'punch_in' || action === 'punch_out')
+      ? `lecture_${action}`
+      : action
+
+    // Delay slightly so React StrictMode's immediate unmount cancels the duplicate request
+    // instead of firing two concurrent /biometrics/challenge calls that invalidate each other.
+    const challengeTimer = window.setTimeout(() => {
+      if (!active) return
+      api
+        .post<ChallengeResponse>('/biometrics/challenge', { action: challengeAction })
+        .then((res) => {
+          if (active) setChallenge(res.data)
+        })
+        .catch((err) => {
+          if (active) setFaceError(errorMessage(err))
+        })
+    }, 0)
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        })
+        .then((stream) => {
+          if (!active) {
+            stream.getTracks().forEach((t) => t.stop())
+            return
+          }
+          streamRef.current = stream
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream
+            void videoRef.current.play().catch(() => {})
+          }
+        })
+        .catch((err) => {
+          if (active) setFaceError(err instanceof Error ? err.message : 'Camera access was denied.')
+        })
     }
+
     return () => {
-      mounted = false
+      active = false
+      window.clearTimeout(challengeTimer)
       stopCamera()
     }
-  }, [step, startCameraAndChallenge, stopCamera])
+  }, [step, action, mode, stopCamera])
 
-  const verifyLocationNow = useCallback(async () => {
+  // Ensure video element receives the active MediaStream after retakes or remounts
+  useEffect(() => {
+    if (step === 'face' && !capturedImage && videoRef.current && streamRef.current) {
+      if (videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current
+      }
+      void videoRef.current.play().catch(() => {})
+    }
+  }, [step, capturedImage, capturePhase])
+
+  const refreshLocation = useCallback(() => {
     setLocLoading(true)
     setLocError('')
-    try {
-      const pos = await getLocation()
-      setCoords(pos)
-      const { data } = await api.post<LocationCheckResponse>('/attendance/location-check', {
-        latitude: pos.latitude,
-        longitude: pos.longitude,
-        accuracy: pos.accuracy,
-        action,
+    getLocation()
+      .then(async (pos) => {
+        setCoords(pos)
+        const { data } = await api.post<LocationCheckResponse>('/attendance/location-check', {
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          accuracy: pos.accuracy,
+          action,
+        })
+        setLocCheck(data)
       })
-      setLocCheck(data)
-    } catch (err) {
-      setLocError(err instanceof Error ? err.message : errorMessage(err))
-    } finally {
-      setLocLoading(false)
-    }
+      .catch((err) => {
+        setLocCheck(null)
+        setLocError(err instanceof Error ? err.message : errorMessage(err))
+      })
+      .finally(() => {
+        setLocLoading(false)
+      })
   }, [action])
 
   useEffect(() => {
     if (step !== 'location') return
-    void verifyLocationNow()
-  }, [step, verifyLocationNow])
+    let active = true
+    getLocation()
+      .then(async (pos) => {
+        if (!active) return
+        setCoords(pos)
+        const { data } = await api.post<LocationCheckResponse>('/attendance/location-check', {
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          accuracy: pos.accuracy,
+          action,
+        })
+        if (active) {
+          setLocCheck(data)
+          setLocError('')
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLocCheck(null)
+          setLocError(err instanceof Error ? err.message : errorMessage(err))
+        }
+      })
+      .finally(() => {
+        if (active) setLocLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [step, action])
 
   // Location verification countdown timer
   useEffect(() => {
@@ -250,14 +349,14 @@ export function PunchVerificationModal({
     const timer = window.setInterval(() => {
       setLocSecondsLeft((prev) => {
         if (prev <= 1) {
-          onCancel()
+          onCancelRef.current()
           return 0
         }
         return prev - 1
       })
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [step, onCancel])
+  }, [step])
 
   // Success auto-close countdown timer
   useEffect(() => {
@@ -265,18 +364,18 @@ export function PunchVerificationModal({
     const timer = window.setInterval(() => {
       setCloseSecondsLeft((prev) => {
         if (prev <= 1) {
-          onComplete(successResult)
+          completeOnce(successResult)
           return 0
         }
         return prev - 1
       })
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [step, successResult, onComplete])
+  }, [step, successResult, completeOnce])
 
   async function handleCapturePhoto() {
     const video = videoRef.current
-    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
+    if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
       setFaceError('Camera is not ready yet. Please wait a moment and try again.')
       return
     }
@@ -289,6 +388,7 @@ export function PunchVerificationModal({
       return
     }
     setFaceError('')
+    setFaceProofToken(undefined)
     setCapturePhase('capturing')
     const frames: string[] = []
     try {
@@ -336,8 +436,17 @@ export function PunchVerificationModal({
   }
 
   async function handleContinueAfterFace() {
-    if (!challenge || capturedFrames.length < 4) {
+    if (capturedFrames.length < 4) {
       setFaceError('Please capture your photo first.')
+      return
+    }
+    // If face step already verified for these frames (e.g. final punch submit failed when GPS wasn't required), submit directly
+    if (faceProofToken) {
+      await handleFinalSubmit(faceProofToken)
+      return
+    }
+    if (!challenge) {
+      setFaceError('Verification challenge is refreshing. Please wait a moment or retake photo.')
       return
     }
     setFaceError('')
@@ -346,6 +455,7 @@ export function PunchVerificationModal({
       ? `lecture_${action}`
       : action
 
+    let verifiedProofToken: string | undefined
     try {
       const { data } = await api.post<{
         verified: boolean
@@ -356,16 +466,31 @@ export function PunchVerificationModal({
         frames: capturedFrames,
         face_image_base64: capturedFrames[capturedFrames.length - 1],
       })
-      setFaceProofToken(data.face_proof_token)
-      if (requireGps) {
-        setLocSecondsLeft(180)
-        setStep('location')
-      } else {
-        await handleFinalSubmit(data.face_proof_token)
-      }
+      verifiedProofToken = data.face_proof_token
+      setFaceProofToken(verifiedProofToken)
     } catch (err) {
       setFaceError(errorMessage(err))
       setCapturePhase('captured')
+      // Refresh the single-use liveness challenge so a subsequent retry doesn't reuse a burned token
+      setChallenge(null)
+      setChallengeRefreshing(true)
+      try {
+        const res = await api.post<ChallengeResponse>('/biometrics/challenge', { action: verifyAction })
+        setChallenge(res.data)
+      } catch {
+        // User can tap Retake photo to acquire a new challenge cleanly
+      } finally {
+        setChallengeRefreshing(false)
+      }
+      return
+    }
+
+    if (requireGps) {
+      setLocLoading(true)
+      setLocSecondsLeft(180)
+      setStep('location')
+    } else {
+      await handleFinalSubmit(verifiedProofToken)
     }
   }
 
@@ -375,7 +500,7 @@ export function PunchVerificationModal({
 
   const locMins = String(Math.floor(locSecondsLeft / 60)).padStart(2, '0')
   const locSecs = String(locSecondsLeft % 60).padStart(2, '0')
-  const canConfirmLocation = !locLoading && !submitting && (locCheck?.location_verified || !requireGps)
+  const canConfirmLocation = !submitting && (requireGps ? !locLoading && Boolean(locCheck?.location_verified) : true)
 
   return (
     <div className="pv-backdrop" role="dialog" aria-modal="true" aria-label="Attendance verification">
@@ -451,7 +576,7 @@ export function PunchVerificationModal({
                 <button
                   type="button"
                   className="pv-primary-btn"
-                  disabled={capturePhase === 'capturing' || !challenge}
+                  disabled={capturePhase === 'capturing' || !challenge || challengeRefreshing}
                   onClick={() => void handleCapturePhoto()}
                 >
                   <Camera size={16} />
@@ -465,18 +590,20 @@ export function PunchVerificationModal({
                 <button
                   type="button"
                   className="pv-primary-btn"
-                  disabled={capturePhase === 'verifying' || submitting}
+                  disabled={capturePhase === 'verifying' || submitting || challengeRefreshing}
                   onClick={() => void handleContinueAfterFace()}
                 >
                   {capturePhase === 'verifying' || submitting
                     ? 'Verifying Face…'
+                    : challengeRefreshing
+                    ? 'Preparing Retry…'
                     : `Continue to ${actionLabel}`}
                 </button>
                 <button
                   type="button"
                   className="pv-retake-link"
                   disabled={capturePhase === 'verifying' || submitting}
-                  onClick={() => void startCameraAndChallenge()}
+                  onClick={retakeFace}
                 >
                   Retake photo
                 </button>
@@ -523,7 +650,7 @@ export function PunchVerificationModal({
             <button
               type="button"
               className="pv-map-refresh"
-              onClick={() => void verifyLocationNow()}
+              onClick={refreshLocation}
               disabled={locLoading}
               title="Refresh GPS location"
               aria-label="Refresh GPS location"
@@ -591,8 +718,12 @@ export function PunchVerificationModal({
                 >
                   {locLoading && !locCheck
                     ? 'Checking…'
+                    : !locCheck && locError
+                    ? 'Unavailable'
                     : locCheck?.location_verified
                     ? 'Within Range'
+                    : locCheck && !locCheck.accuracy_ok
+                    ? 'Accuracy Too Low'
                     : 'Out of Range'}
                 </strong>
               </div>
@@ -713,7 +844,7 @@ export function PunchVerificationModal({
           <button
             type="button"
             className="pv-home-btn"
-            onClick={() => onComplete(successResult)}
+            onClick={() => completeOnce(successResult)}
           >
             Back to Home
           </button>
