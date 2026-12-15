@@ -232,7 +232,7 @@ export function AttendanceManagementPage() {
       const details = await fetchJson<SingleAttendanceDetails>(`/admin/attendance/${recordId}/details`)
       setInspectDetails(details)
     } catch (err) {
-      alert(`Failed to load attendance details: ${errorMessage(err)}`)
+      setFeedback({ type: 'error', message: `Failed to load attendance details: ${errorMessage(err)}` })
       setInspectRecordId(null)
     } finally {
       setInspectLoading(false)
@@ -283,12 +283,24 @@ export function AttendanceManagementPage() {
   }
 
   // Export CSV
-  const handleExportCSV = () => {
-    const params = new URLSearchParams()
-    if (selectedDate) params.append('report_date', selectedDate)
-    if (deptFilter !== 'all') params.append('department_id', deptFilter)
-    if (statusFilter !== 'all') params.append('status_filter', statusFilter)
-    window.open(`/api/admin/attendance/export?${params.toString()}`, '_blank')
+  const handleExportCSV = async () => {
+    try {
+      const params: Record<string, string> = {}
+      if (selectedDate) params.report_date = selectedDate
+      if (deptFilter !== 'all') params.department_id = deptFilter
+      if (statusFilter !== 'all') params.status_filter = statusFilter
+      const res = await api.get('/admin/attendance/export', { params, responseType: 'blob' })
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.setAttribute('download', `attendance_${selectedDate || 'report'}.csv`)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setFeedback({ type: 'error', message: `CSV export failed: ${errorMessage(err)}` })
+    }
   }
 
   // Quick Preset Dates

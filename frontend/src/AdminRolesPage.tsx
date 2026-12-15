@@ -179,11 +179,12 @@ export function AdminRolesPage() {
   }
 
   const filteredAdmins = admins.filter((a) => {
+    const q = searchTerm.toLowerCase()
     const matchesSearch =
-      a.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      a.employee_id.toLowerCase().includes(searchTerm.toLowerCase())
+      (a.full_name || '').toLowerCase().includes(q) ||
+      (a.username || '').toLowerCase().includes(q) ||
+      (a.email || '').toLowerCase().includes(q) ||
+      (a.employee_id || '').toLowerCase().includes(q)
 
     const matchesRole = roleFilter === 'all' || a.role === roleFilter
     return matchesSearch && matchesRole

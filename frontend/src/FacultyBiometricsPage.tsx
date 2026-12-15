@@ -522,9 +522,9 @@ export function FacultyBiometricsPage({
                       {log.action.replace('_', ' ')}
                     </td>
                     <td style={{ padding: '12px 14px' }}>
-                      <span className={`badge ${log.result === 'PASS' ? 'badge-approved' : 'badge-rejected'}`}>
+                      <span className={`badge ${log.result.toUpperCase() === 'PASS' ? 'badge-approved' : 'badge-rejected'}`}>
                         <span className="status-dot"></span>
-                        {log.result}
+                        {log.result.toUpperCase()}
                       </span>
                     </td>
                     <td style={{ padding: '12px 14px', fontSize: '12px', fontWeight: 600 }}>

@@ -42,7 +42,9 @@ interface LectureAttendanceItem {
 
 interface CalendarDayItem {
   date: string
-  status: 'attended' | 'missed' | 'Absent' | 'no_lecture'
+  status: 'attended' | 'missed' | 'Absent' | 'no_lecture' | 'scheduled' | 'holiday'
+  is_holiday?: boolean
+  holiday_name?: string | null
   scheduled_lectures: number
   attended_lectures: number
   missed_lectures: number
@@ -236,14 +238,17 @@ export function FacultyAttendanceTrackerPage({ user }: { user: User }) {
       const hasLectures = Boolean(calInfo && calInfo.scheduled_lectures > 0)
       const isAttended = Boolean(calInfo?.status === 'attended' || (calInfo?.attended_lectures || 0) > 0)
       const isMissed = Boolean(calInfo?.status === 'missed' || (calInfo && calInfo.missed_lectures > 0))
+      const isHolidayDay = Boolean(calInfo?.is_holiday || calInfo?.status === 'holiday' || isSunday)
+      const _now = new Date()
+      const _localToday = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`
+      const isPastDate = dateStr < _localToday
 
-      // Change scheduled to absent with red colour
       let dayType: 'present' | 'absent' | 'holiday' | 'none' = 'none'
       if (isAttended) {
         dayType = 'present'
-      } else if (hasLectures || isMissed) {
+      } else if (isMissed || (hasLectures && isPastDate && !isHolidayDay)) {
         dayType = 'absent'
-      } else if (isSunday) {
+      } else if (isHolidayDay) {
         dayType = 'holiday'
       }
 
@@ -528,6 +533,56 @@ export function FacultyAttendanceTrackerPage({ user }: { user: User }) {
                 <span className="mobile-legend-dot dot-today"></span>
                 <span>Today</span>
               </div>
+            </div>
+
+            {/* Selected Date Lectures Breakdown */}
+            <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <strong style={{ fontSize: '12px', color: '#0f172a' }}>
+                  Sessions on {selectedDate}
+                </strong>
+                <span style={{ fontSize: '11px', color: '#64748b' }}>
+                  {lectures.filter((l) => l.date === selectedDate).length} record(s)
+                </span>
+              </div>
+              {lectures.filter((l) => l.date === selectedDate).length === 0 ? (
+                <div style={{ fontSize: '11.5px', color: '#64748b', background: '#f8fafc', padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  {calendarDaysMap[selectedDate]?.scheduled_lectures
+                    ? `${calendarDaysMap[selectedDate].scheduled_lectures} scheduled, ${calendarDaysMap[selectedDate].attended_lectures} attended.`
+                    : 'No lecture sessions logged for this date.'}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {lectures
+                    .filter((l) => l.date === selectedDate)
+                    .map((l) => (
+                      <div
+                        key={`${l.source_type}-${l.record_id}-${l.schedule_id}`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          padding: '8px 10px',
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          fontSize: '11.5px',
+                        }}
+                      >
+                        <div>
+                          <strong style={{ color: '#0f172a' }}>{l.subject}</strong>
+                          <div style={{ fontSize: '10.5px', color: '#64748b' }}>
+                            Room {l.room || '—'} · In: {l.punch_in_time || '—'} · Out: {l.punch_out_time || '—'}
+                          </div>
+                        </div>
+                        <span className={`badge ${l.status === 'completed' ? 'badge-approved' : l.status === 'missed' ? 'badge-rejected' : 'badge-pending'}`}>
+                          {l.status.replace('_', ' ')}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

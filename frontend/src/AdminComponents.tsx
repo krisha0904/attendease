@@ -1,11 +1,12 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
-  Activity, ArrowDownToLine, BarChart3, Bell, BookOpen, Building2, Calendar, CalendarDays, CalendarOff,
+  Activity, ArrowDownToLine, BarChart3, Bell, BookOpen, Building2, Calendar, CalendarDays, CalendarPlus,
   ChevronDown, ChevronRight, ClipboardCheck, Clock3, CreditCard,
   FileEdit, FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
   Palmtree, School, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
   UserCheck, UserPlus, Users
 } from 'lucide-react'
+import { fetchJson } from './api'
 
 export type NavItem = {
   key: string
@@ -34,9 +35,8 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     title: 'Faculty Management',
     items: [
       { key: 'visiting_faculty', label: 'Visiting Faculty', icon: Users },
-      { key: 'face_registration', label: 'Face Registration', icon: Fingerprint, badge: 'New', badgeType: 'warning' },
+      { key: 'face_registration', label: 'Face Registration', icon: Fingerprint },
       { key: 'availability', label: 'Faculty Availability', icon: UserCheck },
-      { key: 'leave', label: 'Leave Management', icon: CalendarOff },
     ],
   },
   {
@@ -57,6 +57,7 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     items: [
       { key: 'attendance', label: 'Attendance Records', icon: ClipboardCheck },
       { key: 'attendance_corrections', label: 'Attendance Corrections', icon: FileEdit },
+      { key: 'additional_lectures', label: 'Additional Lectures', icon: CalendarPlus },
       { key: 'attendance_audit', label: 'Attendance Audit', icon: Activity },
       { key: 'substitute_faculty', label: 'Substitute Faculty', icon: UserPlus },
     ],
@@ -264,6 +265,41 @@ export function AdminTopBar({
   onSignOut,
   onSelectPage,
 }: AdminTopBarProps) {
+  const [quickQuery, setQuickQuery] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
+  const [activeAyName, setActiveAyName] = useState('AY 2025-2026')
+  const searchWrapRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    fetchJson<Array<{ name: string; is_current: boolean }>>('/admin/academic/academic-years')
+      .then((years) => {
+        const cur = (years || []).find((y) => y.is_current) || years?.[0]
+        if (cur?.name) setActiveAyName(cur.name.replace(/^Academic Year\s+/i, 'AY '))
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setSearchFocused(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocClick)
+    return () => document.removeEventListener('mousedown', onDocClick)
+  }, [])
+
+  const allNavItems = ADMIN_NAV_GROUPS.flatMap((g) =>
+    g.items.map((item) => ({ ...item, groupTitle: g.title }))
+  )
+  const matchingNavItems = quickQuery.trim()
+    ? allNavItems.filter(
+        (item) =>
+          item.label.toLowerCase().includes(quickQuery.trim().toLowerCase()) ||
+          item.groupTitle.toLowerCase().includes(quickQuery.trim().toLowerCase())
+      )
+    : []
+
   return (
     <header className="admin-topbar">
       <div className="admin-topbar-left">
@@ -286,21 +322,69 @@ export function AdminTopBar({
       </div>
 
       <div className="admin-topbar-center">
-        <div className="admin-global-search">
+        <div className="admin-global-search" ref={searchWrapRef} style={{ position: 'relative' }}>
           <Search size={15} className="search-icon" />
           <input
             type="text"
-            placeholder="Search faculty, departments, timetables..."
+            value={quickQuery}
+            onFocus={() => setSearchFocused(true)}
+            onChange={(e) => {
+              setQuickQuery(e.target.value)
+              setSearchFocused(true)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && matchingNavItems.length > 0) {
+                onSelectPage(matchingNavItems[0].key)
+                setQuickQuery('')
+                setSearchFocused(false)
+              } else if (e.key === 'Escape') {
+                setSearchFocused(false)
+              }
+            }}
+            placeholder="Quick jump to pages (faculty, timetable, reports...)"
             aria-label="Global quick search"
           />
+          {searchFocused && quickQuery.trim() && (
+            <div className="admin-quick-search-menu">
+              {matchingNavItems.length > 0 ? (
+                matchingNavItems.slice(0, 7).map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className="admin-quick-search-item"
+                      onClick={() => {
+                        onSelectPage(item.key)
+                        setQuickQuery('')
+                        setSearchFocused(false)
+                      }}
+                    >
+                      <Icon size={14} />
+                      <span>{item.label}</span>
+                      <small>{item.groupTitle}</small>
+                    </button>
+                  )
+                })
+              ) : (
+                <div className="admin-quick-search-empty">No matching admin section</div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
       <div className="admin-topbar-right">
-        <div className="admin-ay-badge" title="Active Academic Cycle">
+        <button
+          type="button"
+          className="admin-ay-badge"
+          onClick={() => onSelectPage('academic_years')}
+          title="Manage Academic Cycles"
+          style={{ border: '1px solid #bae6fd', cursor: 'pointer' }}
+        >
           <Calendar size={13} />
-          <span>AY 2025-2026</span>
-        </div>
+          <span>{activeAyName}</span>
+        </button>
 
         <button
           type="button"

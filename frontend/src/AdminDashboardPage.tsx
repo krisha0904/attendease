@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Activity, AlertCircle, Calendar, CheckCircle2, ChevronRight, Clock3,
+  Activity, AlertCircle, Calendar, ChevronRight, Clock3,
   FileEdit, Fingerprint, MapPin, RefreshCw, School, ShieldAlert, ShieldCheck,
   UserCheck, Users
 } from 'lucide-react'
@@ -27,6 +27,7 @@ interface DashboardData {
     pending_availability_requests: number
     pending_attendance_corrections: number
     pending_biometric_enrollments: number
+    pending_additional_lectures?: number
   }
   visualisations: {
     daily_overview: {
@@ -188,71 +189,34 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
         </div>
       )}
 
-      {/* 13 Key Dashboard Statistics */}
+      {/* Compact Executive Summary Strip */}
       <div className="admin-stats-overview">
-        {/* Row 1: Faculty Demographics */}
         <div className="admin-kpi-grid">
           <div className="admin-kpi-card" onClick={() => onNavigate('visiting_faculty')} style={{ cursor: 'pointer' }}>
             <div className="admin-kpi-icon-wrap bg-blue-subtle text-blue">
-              <Users size={18} />
+              <Users size={17} />
             </div>
             <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Total Visiting Faculty</span>
+              <span className="admin-kpi-label">Visiting Faculty</span>
               <strong className="admin-kpi-value">{s?.total_visiting_faculty ?? 0}</strong>
-              <span className="admin-kpi-note">Institutional Roster</span>
-            </div>
-          </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('visiting_faculty')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-green-subtle text-green">
-              <CheckCircle2 size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Active Faculty</span>
-              <strong className="admin-kpi-value text-green">{s?.active_faculty ?? 0}</strong>
-              <span className="admin-kpi-note">{s?.inactive_faculty ?? 0} Inactive</span>
+              <span className="admin-kpi-note">{s?.active_faculty ?? 0} active · {s?.inactive_faculty ?? 0} inactive</span>
             </div>
           </div>
 
           <div className="admin-kpi-card" onClick={() => onNavigate('attendance')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-blue-subtle text-blue">
-              <UserCheck size={18} />
+            <div className="admin-kpi-icon-wrap bg-green-subtle text-green">
+              <UserCheck size={17} />
             </div>
             <div className="admin-kpi-content">
               <span className="admin-kpi-label">Present Today</span>
-              <strong className="admin-kpi-value">{s?.present_today ?? 0}</strong>
-              <span className="admin-kpi-note">{s?.faculty_currently_on_campus ?? 0} on campus now</span>
-            </div>
-          </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('attendance')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-red-subtle text-red">
-              <AlertCircle size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Absent Today</span>
-              <strong className="admin-kpi-value text-red">{s?.absent_today ?? 0}</strong>
-              <span className="admin-kpi-note">Calculated on due lectures</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Campus & Lecture Operations */}
-        <div className="admin-kpi-grid">
-          <div className="admin-kpi-card">
-            <div className="admin-kpi-icon-wrap bg-amber-subtle text-amber">
-              <Clock3 size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Late Arrivals</span>
-              <strong className="admin-kpi-value text-amber">{s?.late_arrivals ?? 0}</strong>
-              <span className="admin-kpi-note">Recorded today</span>
+              <strong className="admin-kpi-value text-green">{s?.present_today ?? 0}</strong>
+              <span className="admin-kpi-note">{s?.faculty_currently_on_campus ?? 0} on campus · {s?.absent_today ?? 0} absent · {s?.late_arrivals ?? 0} late</span>
             </div>
           </div>
 
           <div className="admin-kpi-card" onClick={() => onNavigate('timetable')} style={{ cursor: 'pointer' }}>
             <div className="admin-kpi-icon-wrap bg-blue-subtle text-blue">
-              <School size={18} />
+              <School size={17} />
             </div>
             <div className="admin-kpi-content">
               <span className="admin-kpi-label">Today’s Lectures</span>
@@ -261,9 +225,9 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
             </div>
           </div>
 
-          <div className="admin-kpi-card">
+          <div className="admin-kpi-card" onClick={() => onNavigate('attendance_audit')} style={{ cursor: 'pointer' }}>
             <div className="admin-kpi-icon-wrap bg-indigo-subtle text-indigo">
-              <Activity size={18} />
+              <Activity size={17} />
             </div>
             <div className="admin-kpi-content">
               <span className="admin-kpi-label">Teaching Hours</span>
@@ -271,53 +235,33 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
               <span className="admin-kpi-note">of {v?.teaching_hours.scheduled_hours ?? 0}h scheduled</span>
             </div>
           </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('face_registration')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-purple-subtle text-purple">
-              <Fingerprint size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Pending Biometrics</span>
-              <strong className="admin-kpi-value">{s?.pending_biometric_enrollments ?? 0}</strong>
-              <span className="admin-kpi-note">Face reviews waiting</span>
-            </div>
-          </div>
         </div>
 
-        {/* Row 3: Actionable Pending Counters */}
-        <div className="admin-kpi-grid admin-kpi-grid-3">
-          <div className="admin-kpi-card" onClick={() => onNavigate('face_registration')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-amber-subtle text-amber">
-              <Calendar size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Pending Face Approvals</span>
-              <strong className="admin-kpi-value">{s?.pending_biometric_enrollments ?? 0}</strong>
-              <span className="admin-kpi-note">Awaiting biometric verification</span>
-            </div>
-          </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('availability')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-blue-subtle text-blue">
-              <UserCheck size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Pending Availability</span>
-              <strong className="admin-kpi-value">{s?.pending_availability_requests ?? 0}</strong>
-              <span className="admin-kpi-note">Slot changes waiting review</span>
-            </div>
-          </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('attendance_corrections')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-purple-subtle text-purple">
-              <FileEdit size={18} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Attendance Corrections</span>
-              <strong className="admin-kpi-value">{s?.pending_attendance_corrections ?? 0}</strong>
-              <span className="admin-kpi-note">Discrepancy adjustments</span>
-            </div>
-          </div>
+        {/* Slim Pending Action Chips */}
+        <div className="admin-pending-strip">
+          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748b', marginRight: '4px' }}>
+            Pending Actions:
+          </span>
+          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('face_registration')}>
+            <Fingerprint size={14} />
+            <span>Face Approvals</span>
+            <strong>{s?.pending_biometric_enrollments ?? 0}</strong>
+          </button>
+          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('availability')}>
+            <UserCheck size={14} />
+            <span>Availability Requests</span>
+            <strong>{s?.pending_availability_requests ?? 0}</strong>
+          </button>
+          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('attendance_corrections')}>
+            <FileEdit size={14} />
+            <span>Attendance Corrections</span>
+            <strong>{s?.pending_attendance_corrections ?? 0}</strong>
+          </button>
+          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('additional_lectures')}>
+            <Calendar size={14} />
+            <span>Additional Lectures</span>
+            <strong>{s?.pending_additional_lectures ?? 0}</strong>
+          </button>
         </div>
       </div>
 

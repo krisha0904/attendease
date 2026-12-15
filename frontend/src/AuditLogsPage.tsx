@@ -77,7 +77,7 @@ export function AuditLogsPage() {
       link.click()
       link.remove()
     } catch (err) {
-      alert('Export failed: ' + errorMessage(err))
+      setError('Export failed: ' + errorMessage(err))
     }
   }
 

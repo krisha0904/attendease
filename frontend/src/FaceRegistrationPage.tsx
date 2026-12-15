@@ -150,7 +150,7 @@ export function FaceRegistrationPage() {
 
   // Load departments
   useEffect(() => {
-    fetchJson<Department[]>('/departments')
+    fetchJson<Department[]>('/admin/departments')
       .then(setDepartments)
       .catch(() => {})
   }, [])
@@ -1212,8 +1212,27 @@ export function FaceRegistrationPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const item = items.find((i) => i.faculty_id === facultyDetails.faculty.id)
-                        if (item) setRejectingFaculty(item)
+                        const existing = items.find((i) => i.faculty_id === facultyDetails.faculty.id)
+                        setRejectingFaculty(
+                          existing || {
+                            faculty_id: facultyDetails.faculty.id,
+                            faculty_name: facultyDetails.faculty.full_name,
+                            employee_id: facultyDetails.faculty.employee_id,
+                            department: facultyDetails.faculty.department,
+                            department_id: null,
+                            email: facultyDetails.faculty.email,
+                            phone: facultyDetails.faculty.phone,
+                            enrollment_status: facultyDetails.faculty.face_enrollment_status,
+                            has_template: facultyDetails.template.has_embedding,
+                            registration_date: facultyDetails.template.enrolled_at,
+                            approval_status: facultyDetails.template.enrollment_status,
+                            approved_by_name: facultyDetails.template.approved_by_name,
+                            review_reason: facultyDetails.template.revoke_reason,
+                            last_verification_date: null,
+                            last_verification_result: null,
+                            last_liveness_score: null,
+                          }
+                        )
                       }}
                       className="button button-danger button-sm"
                     >
@@ -1226,8 +1245,27 @@ export function FaceRegistrationPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        const item = items.find((i) => i.faculty_id === facultyDetails.faculty.id)
-                        if (item) setReEnrollingFaculty(item)
+                        const existing = items.find((i) => i.faculty_id === facultyDetails.faculty.id)
+                        setReEnrollingFaculty(
+                          existing || {
+                            faculty_id: facultyDetails.faculty.id,
+                            faculty_name: facultyDetails.faculty.full_name,
+                            employee_id: facultyDetails.faculty.employee_id,
+                            department: facultyDetails.faculty.department,
+                            department_id: null,
+                            email: facultyDetails.faculty.email,
+                            phone: facultyDetails.faculty.phone,
+                            enrollment_status: facultyDetails.faculty.face_enrollment_status,
+                            has_template: facultyDetails.template.has_embedding,
+                            registration_date: facultyDetails.template.enrolled_at,
+                            approval_status: facultyDetails.template.enrollment_status,
+                            approved_by_name: facultyDetails.template.approved_by_name,
+                            review_reason: facultyDetails.template.revoke_reason,
+                            last_verification_date: null,
+                            last_verification_result: null,
+                            last_liveness_score: null,
+                          }
+                        )
                       }}
                       className="button button-secondary button-sm text-purple"
                     >

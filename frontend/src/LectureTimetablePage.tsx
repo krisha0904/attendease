@@ -1267,7 +1267,7 @@ export function LectureTimetablePage() {
                     <select
                       className="admin-select"
                       value={formDeptId}
-                      onChange={(e) => setFormDeptId(Number(e.target.value))}
+                      onChange={(e) => setFormDeptId(e.target.value ? Number(e.target.value) : '')}
                     >
                       <option value="">General / None</option>
                       {departments.map((d) => (
@@ -1315,7 +1315,7 @@ export function LectureTimetablePage() {
                     <select
                       className="admin-select"
                       value={formCourseId}
-                      onChange={(e) => setFormCourseId(Number(e.target.value))}
+                      onChange={(e) => setFormCourseId(e.target.value ? Number(e.target.value) : '')}
                     >
                       <option value="">Select Course</option>
                       {courses.map((c) => (
@@ -1349,9 +1349,9 @@ export function LectureTimetablePage() {
                       className="admin-select"
                       value={formClassroomId}
                       onChange={(e) => {
-                        const cid = Number(e.target.value)
+                        const cid = e.target.value ? Number(e.target.value) : ''
                         setFormClassroomId(cid)
-                        const cObj = classrooms.find(r => r.id === cid)
+                        const cObj = cid ? classrooms.find(r => r.id === cid) : undefined
                         if (cObj) setFormRoomStr(cObj.room_number)
                       }}
                     >
@@ -1382,7 +1382,7 @@ export function LectureTimetablePage() {
                     <select
                       className="admin-select"
                       value={formAYId}
-                      onChange={(e) => setFormAYId(Number(e.target.value))}
+                      onChange={(e) => setFormAYId(e.target.value ? Number(e.target.value) : '')}
                     >
                       {academicYears.map((ay) => (
                         <option key={ay.id} value={ay.id}>

@@ -419,18 +419,50 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
   // ==========================================
   // EXPORTS (CSV & PDF VOUCHER)
   // ==========================================
+  const triggerCsvDownload = async (endpoint: string, params: Record<string, string>, filename: string) => {
+    try {
+      const res = await api.get(endpoint, { params, responseType: 'blob' })
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.setAttribute('download', filename)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setFeedback({ type: 'error', message: `CSV export failed: ${errorMessage(err)}` })
+    }
+  }
+
   const handleDownloadAuditCsv = () => {
-    const params = new URLSearchParams({
+    const params: Record<string, string> = {
       date_from: dateFrom,
       date_to: dateTo,
-    })
-    if (auditDeptFilter !== 'all') params.append('department_id', String(auditDeptFilter))
-    if (auditFacultyFilter !== 'all') params.append('faculty_id', String(auditFacultyFilter))
-    if (auditApprovalFilter !== 'all') params.append('approval_status', auditApprovalFilter)
-    if (auditSearch.trim()) params.append('search', auditSearch.trim())
+    }
+    if (auditDeptFilter !== 'all') params.department_id = String(auditDeptFilter)
+    if (auditFacultyFilter !== 'all') params.faculty_id = String(auditFacultyFilter)
+    if (auditApprovalFilter !== 'all') params.approval_status = auditApprovalFilter
+    if (auditSearch.trim()) params.search = auditSearch.trim()
 
-    const url = `${api.defaults.baseURL || ''}/admin/reports/attendance-audit/export-csv?${params.toString()}`
-    window.open(url, '_blank')
+    void triggerCsvDownload(
+      '/admin/reports/attendance-audit/export-csv',
+      params,
+      `attendance_audit_${dateFrom}_to_${dateTo}.csv`
+    )
+  }
+
+  const handleDownloadHonorariumCsv = () => {
+    const params: Record<string, string> = {
+      date_from: dateFrom,
+      date_to: dateTo,
+    }
+    if (honorariumDeptFilter !== 'all') params.department_id = String(honorariumDeptFilter)
+    void triggerCsvDownload(
+      '/admin/reports/honorarium/export',
+      params,
+      `honorarium_summary_${dateFrom}_to_${dateTo}.csv`
+    )
   }
 
   const handleOpenVoucherModal = (facId?: number) => {
@@ -539,7 +571,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
           <button
             type="button"
             className="button button-secondary"
-            onClick={activeTab === 'audit' ? handleDownloadAuditCsv : () => window.open(`${api.defaults.baseURL}/admin/reports/honorarium/export?date_from=${dateFrom}&date_to=${dateTo}`, '_blank')}
+            onClick={activeTab === 'audit' ? handleDownloadAuditCsv : handleDownloadHonorariumCsv}
             title="Download CSV for Accounts / Payroll import"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px', fontWeight: 700 }}
           >
@@ -719,85 +751,85 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
             </div>
           )}
 
-          {/* Top Analytical KPI Metric Cards */}
+          {/* Compact Analytical Summary Strip */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-              gap: '12px',
-              marginBottom: '16px',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))',
+              gap: '10px',
+              marginBottom: '14px',
             }}
           >
             {/* Card 1: Total Sessions */}
-            <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#0284c7' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Total Sessions</span>
-                <Clock size={16} />
+                <span style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase' }}>Total Sessions</span>
+                <Clock size={14} />
               </div>
-              <strong style={{ fontSize: '24px', fontWeight: 800, color: '#0369a1', display: 'block', margin: '4px 0 2px' }}>
+              <strong style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', display: 'block', margin: '3px 0 1px' }}>
                 {auditKpis.total_sessions}
               </strong>
-              <span style={{ fontSize: '11px', color: '#64748b' }}>Scheduled in period</span>
+              <span style={{ fontSize: '10.5px', color: '#64748b' }}>Scheduled in period</span>
             </div>
 
             {/* Card 2: Verified Sessions */}
-            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#16a34a' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Verified Sessions</span>
-                <CheckCircle2 size={16} />
+                <span style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase' }}>Verified</span>
+                <CheckCircle2 size={14} />
               </div>
-              <strong style={{ fontSize: '24px', fontWeight: 800, color: '#15803d', display: 'block', margin: '4px 0 2px' }}>
+              <strong style={{ fontSize: '18px', fontWeight: 800, color: '#15803d', display: 'block', margin: '3px 0 1px' }}>
                 {auditKpis.verified_sessions}
               </strong>
-              <span style={{ fontSize: '11px', color: '#166534' }}>Biometric & GPS approved</span>
+              <span style={{ fontSize: '10.5px', color: '#166534' }}>Biometric & GPS approved</span>
             </div>
 
             {/* Card 3: Pending Verification */}
-            <div style={{ background: '#fefce8', border: '1px solid #fef08a', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ background: '#fefce8', border: '1px solid #fef08a', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#ca8a04' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Pending Review</span>
-                <AlertTriangle size={16} />
+                <span style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase' }}>Pending</span>
+                <AlertTriangle size={14} />
               </div>
-              <strong style={{ fontSize: '24px', fontWeight: 800, color: '#a16207', display: 'block', margin: '4px 0 2px' }}>
+              <strong style={{ fontSize: '18px', fontWeight: 800, color: '#a16207', display: 'block', margin: '3px 0 1px' }}>
                 {auditKpis.pending_sessions}
               </strong>
-              <span style={{ fontSize: '11px', color: '#854d0e' }}>Awaiting admin clearance</span>
+              <span style={{ fontSize: '10.5px', color: '#854d0e' }}>Awaiting clearance</span>
             </div>
 
             {/* Card 4: Rejected / Absent */}
-            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#dc2626' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Absent / Rejected</span>
-                <XCircle size={16} />
+                <span style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase' }}>Absent / Rejected</span>
+                <XCircle size={14} />
               </div>
-              <strong style={{ fontSize: '24px', fontWeight: 800, color: '#b91c1c', display: 'block', margin: '4px 0 2px' }}>
+              <strong style={{ fontSize: '18px', fontWeight: 800, color: '#b91c1c', display: 'block', margin: '3px 0 1px' }}>
                 {auditKpis.rejected_sessions + auditKpis.absent_sessions}
               </strong>
-              <span style={{ fontSize: '11px', color: '#991b1b' }}>Excluded from payout</span>
+              <span style={{ fontSize: '10.5px', color: '#991b1b' }}>Excluded from payout</span>
             </div>
 
             {/* Card 5: Teaching Hours */}
-            <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#9333ea' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Teaching Hours</span>
-                <BarChart3 size={16} />
+                <span style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase' }}>Hours</span>
+                <BarChart3 size={14} />
               </div>
-              <strong style={{ fontSize: '24px', fontWeight: 800, color: '#7e22ce', display: 'block', margin: '4px 0 2px' }}>
+              <strong style={{ fontSize: '18px', fontWeight: 800, color: '#7e22ce', display: 'block', margin: '3px 0 1px' }}>
                 {auditKpis.total_hours_delivered} hrs
               </strong>
-              <span style={{ fontSize: '11px', color: '#6b21a8' }}>Delivered instruction</span>
+              <span style={{ fontSize: '10.5px', color: '#6b21a8' }}>Delivered instruction</span>
             </div>
 
             {/* Card 6: Total Payable Amount */}
-            <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '12px', padding: '14px 16px' }}>
+            <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '10px 12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#059669' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase' }}>Gross Payable</span>
-                <DollarSign size={16} />
+                <span style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase' }}>Gross Payable</span>
+                <DollarSign size={14} />
               </div>
-              <strong style={{ fontSize: '24px', fontWeight: 800, color: '#047857', display: 'block', margin: '4px 0 2px' }}>
+              <strong style={{ fontSize: '18px', fontWeight: 800, color: '#047857', display: 'block', margin: '3px 0 1px' }}>
                 ₹ {auditKpis.total_payable_amount.toLocaleString()}
               </strong>
-              <span style={{ fontSize: '11px', color: '#065f46' }}>Automated honorarium calculation</span>
+              <span style={{ fontSize: '10.5px', color: '#065f46' }}>Honorarium total</span>
             </div>
           </div>
 
@@ -1236,22 +1268,22 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
       {/* ======================================================== */}
       {activeTab === 'honorarium' && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
-            <div className="panel" style={{ padding: '1rem', background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Gross Payable</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', marginTop: '4px' }}>₹{honorariumKpis.total_honorarium_payable.toLocaleString()}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', marginBottom: '14px' }}>
+            <div className="panel" style={{ padding: '10px 14px', background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Gross Payable</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>₹{honorariumKpis.total_honorarium_payable.toLocaleString()}</div>
             </div>
-            <div className="panel" style={{ padding: '1rem', background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Lectures Conducted</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#16a34a', marginTop: '4px' }}>{honorariumKpis.total_lectures_conducted}</div>
+            <div className="panel" style={{ padding: '10px 14px', background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Lectures Conducted</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#16a34a', marginTop: '2px' }}>{honorariumKpis.total_lectures_conducted}</div>
             </div>
-            <div className="panel" style={{ padding: '1rem', background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Hours Delivered</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0284c7', marginTop: '4px' }}>{honorariumKpis.total_hours_delivered} hrs</div>
+            <div className="panel" style={{ padding: '10px 14px', background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Hours Delivered</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#0284c7', marginTop: '2px' }}>{honorariumKpis.total_hours_delivered} hrs</div>
             </div>
-            <div className="panel" style={{ padding: '1rem', background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Settled / Disbursed</div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 800, color: '#8b5cf6', marginTop: '4px' }}>₹{honorariumKpis.settled_amount.toLocaleString()}</div>
+            <div className="panel" style={{ padding: '10px 14px', background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>Settled / Disbursed</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#8b5cf6', marginTop: '2px' }}>₹{honorariumKpis.settled_amount.toLocaleString()}</div>
             </div>
           </div>
 

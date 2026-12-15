@@ -98,7 +98,7 @@ export function BackupRestorePage({ embedded = false }: { embedded?: boolean }) 
       link.click()
       link.remove()
     } catch (err) {
-      alert('Download failed: ' + errorMessage(err))
+      setError('Download failed: ' + errorMessage(err))
     }
   }
 

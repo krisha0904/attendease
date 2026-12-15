@@ -1769,6 +1769,7 @@ def _lecture_occurrence_payload(
     start_time: time_type,
     end_time: time_type,
     record: models.LectureAttendanceRecord | None,
+    gps_verified: bool | None = None,
 ) -> dict:
     starts_at = datetime.combine(lecture_date, start_time)
     ends_at = datetime.combine(lecture_date, end_time)
@@ -1828,8 +1829,8 @@ def _lecture_occurrence_payload(
         "not_worked_minutes": max(0, elapsed_scheduled_minutes - worked_minutes),
         "can_punch_in": can_punch_in,
         "can_punch_out": can_punch_out,
-        "face_verified": bool(record.punch_in_face_verified) if record else False,
-        "gps_verified": bool(record) if record else False,
+        "face_verified": bool(record.punch_in_face_verified or record.punch_out_face_verified) if record else False,
+        "gps_verified": bool(gps_verified) if (record and gps_verified is not None) else False,
         "punch_out_window_closed": bool(
             record
             and record.punch_in_time
@@ -1845,6 +1846,45 @@ def _lecture_occurrence_payload(
     }
 
 
+def _gps_verified_dates_for_user(
+    db: Session,
+    user_id: int,
+    college_id: int,
+    start_date: date,
+    end_date: date,
+) -> set[date]:
+    start_dt = datetime.combine(start_date, time_type.min)
+    end_dt = datetime.combine(end_date, time_type.max)
+    gps_logs = (
+        db.query(models.LocationVerificationLog.created_at)
+        .filter(
+            models.LocationVerificationLog.user_id == user_id,
+            models.LocationVerificationLog.college_id == college_id,
+            models.LocationVerificationLog.result == models.VerificationResult.PASS,
+            models.LocationVerificationLog.created_at >= start_dt,
+            models.LocationVerificationLog.created_at <= end_dt,
+        )
+        .all()
+    )
+    verified_dates = {row[0].date() for row in gps_logs if row[0] is not None}
+    day_recs = (
+        db.query(models.AttendanceRecord.date)
+        .filter(
+            models.AttendanceRecord.user_id == user_id,
+            models.AttendanceRecord.college_id == college_id,
+            models.AttendanceRecord.date >= start_date,
+            models.AttendanceRecord.date <= end_date,
+            or_(
+                models.AttendanceRecord.punch_in_gps_verified.is_(True),
+                models.AttendanceRecord.punch_out_gps_verified.is_(True),
+            ),
+        )
+        .all()
+    )
+    verified_dates.update(row[0] for row in day_recs if row[0] is not None)
+    return verified_dates
+
+
 def _lecture_calendar_payload(
     db: Session,
     user: models.User,
@@ -1855,9 +1895,13 @@ def _lecture_calendar_payload(
     weekly_lectures = (
         db.query(models.WeeklyLecture)
         .filter(
-            models.WeeklyLecture.user_id == user.id,
+            or_(
+                models.WeeklyLecture.user_id == user.id,
+                models.WeeklyLecture.substitute_faculty_id == user.id,
+            ),
             models.WeeklyLecture.college_id == user.college_id,
             models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
         )
         .all()
     )
@@ -1872,6 +1916,17 @@ def _lecture_calendar_payload(
         )
         .all()
     )
+    holidays = (
+        db.query(models.Holiday)
+        .filter(
+            models.Holiday.college_id == user.college_id,
+            models.Holiday.date >= start_date,
+            models.Holiday.date <= end_date,
+        )
+        .all()
+    )
+    holiday_map = {h.date: h.name for h in holidays}
+    gps_verified_dates = _gps_verified_dates_for_user(db, user.id, user.college_id, start_date, end_date)
     records = (
         db.query(models.LectureAttendanceRecord)
         .filter(
@@ -1908,7 +1963,16 @@ def _lecture_calendar_payload(
     calendar = []
     current_date = start_date
     while current_date <= end_date:
-        current_day_weekly = date_specific_weekly.get(current_date, []) + recurring_weekly_by_day[current_date.weekday()]
+        is_holiday = current_date in holiday_map
+        is_gps_ok = current_date in gps_verified_dates
+        date_specific = date_specific_weekly.get(current_date, [])
+        recurring = (
+            [
+                lec for lec in recurring_weekly_by_day[current_date.weekday()]
+                if (not is_holiday) or ((current_date, lec.id) in weekly_records)
+            ]
+        )
+        current_day_weekly = date_specific + recurring
         occurrences = [
             _lecture_occurrence_payload(
                 current_date,
@@ -1922,6 +1986,7 @@ def _lecture_calendar_payload(
                 lecture.start_time,
                 lecture.end_time,
                 weekly_records.get((current_date, lecture.id)),
+                gps_verified=is_gps_ok,
             )
             for lecture in current_day_weekly
         ]
@@ -1938,13 +2003,16 @@ def _lecture_calendar_payload(
                 lecture.start_time,
                 lecture.end_time,
                 additional_records.get((current_date, lecture.id)),
+                gps_verified=is_gps_ok,
             )
             for lecture in additional_by_date.get(current_date, [])
         )
         occurrences.sort(key=lambda item: item["start_time"])
         attended_count = sum(bool(item["punch_in_time"]) for item in occurrences)
         missed_count = sum(item["status"] == "missed" for item in occurrences)
-        if not occurrences:
+        if is_holiday and not occurrences:
+            day_status = "holiday"
+        elif not occurrences:
             day_status = "no_lecture"
         elif missed_count:
             day_status = "missed"
@@ -1955,6 +2023,8 @@ def _lecture_calendar_payload(
         calendar.append({
             "date": current_date,
             "status": day_status,
+            "is_holiday": is_holiday,
+            "holiday_name": holiday_map.get(current_date),
             "scheduled_lectures": len(occurrences),
             "attended_lectures": attended_count,
             "missed_lectures": missed_count,
@@ -4721,10 +4791,11 @@ def create_app() -> FastAPI:
             st_dt = datetime.combine(today, w.start_time)
             et_dt = datetime.combine(today, w.end_time)
 
-            can_in = (rec is None or rec.punch_in_time is None) and (st_dt - timedelta(minutes=punch_in_win) <= now <= et_dt)
-            can_out = (rec is not None and rec.punch_in_time is not None and rec.punch_out_time is None) and (rec.punch_in_time <= now <= et_dt + timedelta(minutes=punch_out_win))
+            is_cancelled = (getattr(w, "status", "scheduled") or "scheduled").lower() == "cancelled"
+            can_in = (not is_cancelled) and (rec is None or rec.punch_in_time is None) and (st_dt - timedelta(minutes=punch_in_win) <= now <= et_dt)
+            can_out = (not is_cancelled) and (rec is not None and rec.punch_in_time is not None and rec.punch_out_time is None) and (rec.punch_in_time <= now <= et_dt + timedelta(minutes=punch_out_win))
 
-            if getattr(w, "status", "scheduled") == "cancelled":
+            if is_cancelled:
                 item_status = "cancelled"
             elif rec and rec.punch_out_time:
                 item_status = "completed"
@@ -4952,6 +5023,15 @@ def create_app() -> FastAPI:
             or_(models.WeeklyLecture.user_id == user.id, models.WeeklyLecture.substitute_faculty_id == user.id)
         ).order_by(models.WeeklyLecture.day_of_week, models.WeeklyLecture.start_time).all()
 
+        week_end = week_start + timedelta(days=6)
+        week_addl_lectures = db.query(models.AdditionalLectureRequest).filter(
+            models.AdditionalLectureRequest.college_id == user.college_id,
+            models.AdditionalLectureRequest.user_id == user.id,
+            models.AdditionalLectureRequest.lecture_date >= week_start,
+            models.AdditionalLectureRequest.lecture_date <= week_end,
+            models.AdditionalLectureRequest.status == "approved",
+        ).all()
+
         weekly_schedule = []
         for d_idx, d_name in enumerate(day_names):
             d_date = week_start + timedelta(days=d_idx)
@@ -4959,6 +5039,7 @@ def create_app() -> FastAPI:
                 w for w in all_weekly_lectures
                 if w.day_of_week == d_idx and (w.lecture_date is None or w.lecture_date == d_date)
             ]
+            day_addl = [a for a in week_addl_lectures if a.lecture_date == d_date]
 
             # Query attendance records for that day to know actual status (completed, punched in, missed, scheduled)
             day_records = db.query(models.LectureAttendanceRecord).filter(
@@ -4967,6 +5048,7 @@ def create_app() -> FastAPI:
                 models.LectureAttendanceRecord.lecture_date == d_date,
             ).all()
             rec_by_wid = {r.weekly_lecture_id: r for r in day_records if r.weekly_lecture_id}
+            rec_by_aid = {r.additional_lecture_request_id: r for r in day_records if r.additional_lecture_request_id}
 
             formatted_lecs = []
             for w in day_lecs:
@@ -4978,7 +5060,11 @@ def create_app() -> FastAPI:
                 est_dur_str = f"{hrs} hr {rem_mins} min" if hrs > 0 and rem_mins > 0 else (f"{hrs} hr" if hrs > 0 else f"{rem_mins} min")
 
                 r = rec_by_wid.get(w.id)
-                if r and r.punch_out_time:
+                w_cancelled = (getattr(w, "status", "scheduled") or "scheduled").lower() == "cancelled"
+                if w_cancelled:
+                    status_text = "cancelled"
+                    status_label = "Cancelled"
+                elif r and r.punch_out_time:
                     status_text = "completed"
                     status_label = "Completed"
                 elif r and r.punch_in_time:
@@ -5007,6 +5093,7 @@ def create_app() -> FastAPI:
                     "room": w.room or (w.classroom.room_number if getattr(w, "classroom", None) else "LH-101"),
                     "start_time": w.start_time.strftime("%I:%M %p"),
                     "end_time": w.end_time.strftime("%I:%M %p"),
+                    "raw_start_time": w.start_time.strftime("%H:%M"),
                     "estimated_duration": est_dur_str,
                     "duration_minutes": dur_mins,
                     "status": status_text,
@@ -5014,6 +5101,55 @@ def create_app() -> FastAPI:
                     "punch_in_time": r.punch_in_time.strftime("%I:%M %p") if (r and r.punch_in_time) else None,
                     "punch_out_time": r.punch_out_time.strftime("%I:%M %p") if (r and r.punch_out_time) else None,
                 })
+
+            for a in day_addl:
+                st = datetime.strptime(a.start_time, "%H:%M").time() if isinstance(a.start_time, str) else a.start_time
+                et = datetime.strptime(a.end_time, "%H:%M").time() if isinstance(a.end_time, str) else a.end_time
+                st_comb = datetime.combine(d_date, st)
+                et_comb = datetime.combine(d_date, et)
+                dur_mins = int((et_comb - st_comb).total_seconds() // 60)
+                hrs = dur_mins // 60
+                rem_mins = dur_mins % 60
+                est_dur_str = f"{hrs} hr {rem_mins} min" if hrs > 0 and rem_mins > 0 else (f"{hrs} hr" if hrs > 0 else f"{rem_mins} min")
+                r = rec_by_aid.get(a.id)
+                if r and r.punch_out_time:
+                    status_text = "completed"
+                    status_label = "Completed"
+                elif r and r.punch_in_time:
+                    status_text = "in_progress"
+                    status_label = "Punched In"
+                elif d_date < today or (d_date == today and now > et_comb):
+                    status_text = "missed"
+                    status_label = "Missed"
+                elif d_date == today and st_comb - timedelta(minutes=punch_in_win) <= now <= et_comb:
+                    status_text = "punch_in_available"
+                    status_label = "Punch In Available"
+                elif d_date == today:
+                    status_text = "upcoming"
+                    status_label = "Upcoming"
+                else:
+                    status_text = "scheduled"
+                    status_label = "Scheduled"
+
+                formatted_lecs.append({
+                    "id": a.id,
+                    "subject": a.subject,
+                    "course_name": "Additional Lecture",
+                    "semester": None,
+                    "division": "Special Session",
+                    "room": a.room or "LH-101",
+                    "start_time": st.strftime("%I:%M %p"),
+                    "end_time": et.strftime("%I:%M %p"),
+                    "raw_start_time": st.strftime("%H:%M"),
+                    "estimated_duration": est_dur_str,
+                    "duration_minutes": dur_mins,
+                    "status": status_text,
+                    "status_label": status_label,
+                    "punch_in_time": r.punch_in_time.strftime("%I:%M %p") if (r and r.punch_in_time) else None,
+                    "punch_out_time": r.punch_out_time.strftime("%I:%M %p") if (r and r.punch_out_time) else None,
+                })
+
+            formatted_lecs.sort(key=lambda item: item.get("raw_start_time", ""))
 
             weekly_schedule.append({
                 "day_of_week": d_idx,
@@ -5057,6 +5193,13 @@ def create_app() -> FastAPI:
             models.LectureAttendanceRecord.punch_in_time.desc(),
         ).limit(15).all()
 
+        recent_dates = [r.lecture_date for r in recent_records if r.lecture_date is not None]
+        recent_gps_dates = (
+            _gps_verified_dates_for_user(db, user.id, user.college_id, min(recent_dates), max(recent_dates))
+            if recent_dates
+            else set()
+        )
+
         recent_attendance_list = []
         for r in recent_records:
             subj = "Lecture Session"
@@ -5091,12 +5234,15 @@ def create_app() -> FastAPI:
                 "duration_minutes": dur_mins,
                 "duration_formatted": f"{dur_mins // 60}h {dur_mins % 60}m" if dur_mins > 0 else "—",
                 "face_verified": bool(r.punch_in_face_verified or r.punch_out_face_verified),
-                "gps_verified": True,
+                "gps_verified": bool(r.punch_in_time and r.lecture_date in recent_gps_dates),
                 "status": rec_status,
             })
 
-        # Calculate monthly attendance percentage
-        total_eval = month_lectures_done
+        # Calculate real monthly attendance percentage & missed lectures using _lecture_calendar_payload
+        month_calendar = _lecture_calendar_payload(db, user, month_start, today, now)
+        month_missed = sum(day.get("missed_lectures", 0) for day in month_calendar)
+        month_attended_or_done = sum(day.get("attended_lectures", 0) for day in month_calendar)
+        total_eval = max(month_lectures_done, month_attended_or_done) + month_missed
         pct = round((month_lectures_done / total_eval) * 100, 1) if total_eval > 0 else 100.0
 
         # Attendance 7-day trend
@@ -5166,18 +5312,11 @@ def create_app() -> FastAPI:
         upcoming_cnt = sum(1 for x in today_items if x["status"] in ("upcoming", "scheduled", "in_progress", "punch_in_available"))
         missed_cnt = sum(1 for x in today_items if x["status"] == "missed")
 
-        # Calculate Weekly Total Lectures (Week-wise load)
-        week_start = today - timedelta(days=weekday)
-        week_end = week_start + timedelta(days=6)
-        weekly_scheduled_count = len(all_weekly_lectures)
-        week_addl_count = db.query(models.AdditionalLectureRequest).filter(
-            models.AdditionalLectureRequest.college_id == user.college_id,
-            models.AdditionalLectureRequest.user_id == user.id,
-            models.AdditionalLectureRequest.lecture_date >= week_start,
-            models.AdditionalLectureRequest.lecture_date <= week_end,
-            models.AdditionalLectureRequest.status == "approved",
-        ).count()
-        week_total_lectures = weekly_scheduled_count + week_addl_count
+        # Calculate Weekly Total Lectures (Week-wise load, excluding cancelled lectures and past-week one-offs)
+        week_total_lectures = sum(
+            sum(1 for lec in day["lectures"] if lec["status"] != "cancelled")
+            for day in weekly_schedule
+        )
 
         # Calculate Semester Lectures Progress (Lectures Taken / Total in Semester)
         semester_delivered = db.query(models.LectureAttendanceRecord).filter(
@@ -5185,7 +5324,7 @@ def create_app() -> FastAPI:
             models.LectureAttendanceRecord.user_id == user.id,
             models.LectureAttendanceRecord.punch_out_time.isnot(None),
         ).count()
-        semester_target = max(60, weekly_scheduled_count * 15) if weekly_scheduled_count > 0 else 60
+        semester_target = max(60, week_total_lectures * 15, semester_delivered)
         semester_pct = round((semester_delivered / semester_target * 100), 1) if semester_target > 0 else 0.0
 
         return {
@@ -5202,7 +5341,7 @@ def create_app() -> FastAPI:
                 "biometric_status": bio_status,
             },
             "today_stats": {
-                "assigned_lectures": len(today_items),
+                "assigned_lectures": sum(1 for x in today_items if x["status"] != "cancelled"),
                 "completed_lectures": completed_cnt,
                 "upcoming_lectures": upcoming_cnt,
                 "missed_lectures": missed_cnt,
@@ -5232,7 +5371,7 @@ def create_app() -> FastAPI:
                 "monthly_attendance_percentage": pct,
                 "total_scheduled_lectures": total_eval,
                 "completed_lectures": month_lectures_done,
-                "missed_lectures": 0,
+                "missed_lectures": month_missed,
                 "late_arrivals": late_count,
                 "total_teaching_hours": round(month_taught_hours, 1),
                 "daily_trends": trend_days,
@@ -6490,14 +6629,76 @@ def create_app() -> FastAPI:
         lectures = (
             db.query(models.WeeklyLecture)
             .filter(
-                models.WeeklyLecture.user_id == user.id,
+                or_(
+                    models.WeeklyLecture.user_id == user.id,
+                    models.WeeklyLecture.substitute_faculty_id == user.id,
+                ),
                 models.WeeklyLecture.college_id == user.college_id,
                 models.WeeklyLecture.is_active.is_(True),
             )
             .order_by(models.WeeklyLecture.day_of_week, models.WeeklyLecture.start_time)
             .all()
         )
-        return [_weekly_lecture_payload(item) for item in lectures]
+        items = [_weekly_lecture_payload(item) for item in lectures]
+
+        approved_additional = (
+            db.query(models.AdditionalLectureRequest)
+            .filter(
+                models.AdditionalLectureRequest.user_id == user.id,
+                models.AdditionalLectureRequest.college_id == user.college_id,
+                models.AdditionalLectureRequest.status == "approved",
+            )
+            .order_by(models.AdditionalLectureRequest.lecture_date, models.AdditionalLectureRequest.start_time)
+            .all()
+        )
+        for addl in approved_additional:
+            day_idx = addl.lecture_date.weekday()
+            st_obj = addl.start_time
+            et_obj = addl.end_time
+            dur_mins = max(0, (et_obj.hour * 60 + et_obj.minute) - (st_obj.hour * 60 + st_obj.minute)) if (hasattr(st_obj, "hour") and hasattr(et_obj, "hour")) else 60
+            items.append({
+                "id": addl.id,
+                "source_type": "additional",
+                "user_id": addl.user_id,
+                "faculty_name": user.full_name,
+                "employee_id": user.employee_id,
+                "faculty_email": user.email,
+                "department_id": user.department_id,
+                "department_name": user.department.name if user.department else None,
+                "subject_id": None,
+                "subject": addl.subject,
+                "subject_code": None,
+                "course_id": None,
+                "course_name": "Additional Lecture",
+                "course_code": None,
+                "academic_year_id": None,
+                "academic_year_name": None,
+                "classroom_id": None,
+                "room": addl.room or "TBA",
+                "room_number": addl.room or "TBA",
+                "building": None,
+                "floor": None,
+                "semester": None,
+                "lecture_type": "Additional",
+                "lecture_date": addl.lecture_date.isoformat(),
+                "day_of_week": day_idx,
+                "day_name": WEEKDAY_NAMES[day_idx],
+                "start_time": st_obj.strftime("%H:%M") if hasattr(st_obj, "strftime") else str(st_obj)[:5],
+                "end_time": et_obj.strftime("%H:%M") if hasattr(et_obj, "strftime") else str(et_obj)[:5],
+                "estimated_duration": f"{dur_mins // 60} hr {dur_mins % 60} min" if dur_mins >= 60 else f"{dur_mins} min",
+                "duration_minutes": dur_mins,
+                "status": "scheduled",
+                "cancellation_reason": None,
+                "substitute_faculty_id": None,
+                "substitute_faculty_name": None,
+                "substitute_employee_id": None,
+                "is_active": True,
+                "created_at": addl.created_at.isoformat() if addl.created_at else None,
+                "user_name": user.full_name,
+                "department": user.department.name if user.department else None,
+            })
+
+        return sorted(items, key=lambda x: (x.get("day_of_week", 0), x.get("start_time", "")))
 
     @app.post("/timetable/lecture", status_code=status.HTTP_201_CREATED)
     def create_date_lecture(
@@ -6757,6 +6958,8 @@ def create_app() -> FastAPI:
             {
                 "date": day["date"].isoformat() if hasattr(day["date"], "isoformat") else str(day["date"]),
                 "status": day["status"],
+                "is_holiday": bool(day.get("is_holiday", False)),
+                "holiday_name": day.get("holiday_name"),
                 "scheduled_lectures": day["scheduled_lectures"],
                 "attended_lectures": day["attended_lectures"],
                 "missed_lectures": day["missed_lectures"],
@@ -6903,6 +7106,8 @@ def create_app() -> FastAPI:
                     ).first()
             if lecture is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheduled lecture not found or you are not authorized to conduct it.")
+            if (getattr(lecture, "status", "scheduled") or "scheduled").lower() == "cancelled":
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot record attendance for a cancelled lecture.")
             start_time = lecture.start_time
             end_time = lecture.end_time
             weekly_lecture_id = lecture.id
@@ -7119,8 +7324,14 @@ def create_app() -> FastAPI:
             all_active_query = all_active_query.filter(models.WeeklyLecture.department_id == admin.department_id)
         all_lectures = all_active_query.all()
 
-        today_weekday = _attendance_now().weekday()
-        today_lectures = sum(1 for l in all_lectures if l.day_of_week == today_weekday and l.status != "cancelled")
+        today_date = _attendance_now().date()
+        today_weekday = today_date.weekday()
+        today_lectures = sum(
+            1 for l in all_lectures
+            if l.day_of_week == today_weekday
+            and (l.lecture_date is None or l.lecture_date == today_date)
+            and l.status != "cancelled"
+        )
         distinct_faculty = len({l.user_id for l in all_lectures if l.user_id})
         distinct_classrooms = len({l.classroom_id for l in all_lectures if l.classroom_id} | {l.room for l in all_lectures if l.room})
         substitute_count = sum(1 for l in all_lectures if l.substitute_faculty_id is not None)
@@ -7636,9 +7847,11 @@ def create_app() -> FastAPI:
         if payload.lecture_date < _attendance_now().date():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Additional lectures must be requested for today or a future date.")
         weekly_conflict = db.query(models.WeeklyLecture.id).filter(
-            models.WeeklyLecture.user_id == user.id,
+            or_(models.WeeklyLecture.user_id == user.id, models.WeeklyLecture.substitute_faculty_id == user.id),
             models.WeeklyLecture.college_id == user.college_id,
             models.WeeklyLecture.day_of_week == payload.lecture_date.weekday(),
+            or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == payload.lecture_date),
+            or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
             models.WeeklyLecture.is_active.is_(True),
             models.WeeklyLecture.start_time < payload.end_time,
             models.WeeklyLecture.end_time > payload.start_time,
@@ -7732,9 +7945,11 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pending additional lecture request not found.")
         if payload.approved:
             weekly_conflict = db.query(models.WeeklyLecture.id).filter(
-                models.WeeklyLecture.user_id == request.user_id,
+                or_(models.WeeklyLecture.user_id == request.user_id, models.WeeklyLecture.substitute_faculty_id == request.user_id),
                 models.WeeklyLecture.college_id == request.college_id,
                 models.WeeklyLecture.day_of_week == request.lecture_date.weekday(),
+                or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == request.lecture_date),
+                or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
                 models.WeeklyLecture.is_active.is_(True),
                 models.WeeklyLecture.start_time < request.end_time,
                 models.WeeklyLecture.end_time > request.start_time,
@@ -7855,14 +8070,22 @@ def create_app() -> FastAPI:
             rec_dict = _attendance_payload(record)
             weekday_idx = record.date.weekday()
 
-            # Scheduled lectures count for this user on this weekday
-            sched_lectures = db.query(models.WeeklyLecture).filter(
+            # Scheduled lectures count for this user on this date (weekly + substitute + approved additional)
+            sched_weekly = db.query(models.WeeklyLecture.id).filter(
                 models.WeeklyLecture.college_id == admin.college_id,
-                models.WeeklyLecture.user_id == employee.id,
+                or_(models.WeeklyLecture.user_id == employee.id, models.WeeklyLecture.substitute_faculty_id == employee.id),
                 models.WeeklyLecture.day_of_week == weekday_idx,
+                or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == record.date),
                 models.WeeklyLecture.is_active.is_(True),
-                models.WeeklyLecture.status != "cancelled",
+                or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
             ).all()
+            sched_addl = db.query(models.AdditionalLectureRequest.id).filter(
+                models.AdditionalLectureRequest.college_id == admin.college_id,
+                models.AdditionalLectureRequest.user_id == employee.id,
+                models.AdditionalLectureRequest.lecture_date == record.date,
+                models.AdditionalLectureRequest.status == "approved",
+            ).all()
+            sched_total_cnt = len(sched_weekly) + len(sched_addl)
 
             # Attended lectures count for this user on this date
             attended_lectures = db.query(models.LectureAttendanceRecord).filter(
@@ -7887,9 +8110,9 @@ def create_app() -> FastAPI:
                     "face_enrollment_status": employee.face_enrollment_status.value if hasattr(employee.face_enrollment_status, "value") else str(employee.face_enrollment_status),
                 },
                 "lectures_summary": {
-                    "scheduled_count": len(sched_lectures),
+                    "scheduled_count": sched_total_cnt,
                     "attended_count": len(attended_lectures),
-                    "completed_all": len(sched_lectures) > 0 and len(attended_lectures) >= len(sched_lectures),
+                    "completed_all": sched_total_cnt > 0 and len(attended_lectures) >= sched_total_cnt,
                 },
             })
 
@@ -7903,7 +8126,7 @@ def create_app() -> FastAPI:
             total_faculty_q = total_faculty_q.filter(models.User.department_id == admin.department_id)
         total_faculty_count = total_faculty_q.count()
 
-        present_cnt = sum(1 for item in items if item["status"] in ("present", "punched_out"))
+        present_cnt = sum(1 for item in items if item["status"] in ("present", "punched_out", "on_break"))
         late_cnt = sum(1 for item in items if item["is_late"])
         half_day_cnt = sum(1 for item in items if item["status"] == "half_day")
         on_break_cnt = sum(1 for item in items if item["is_on_break"])
@@ -9108,8 +9331,8 @@ def create_app() -> FastAPI:
                 "is_late": r.is_late,
                 "late_by_minutes": r.late_by_minutes,
                 "net_working_minutes": r.net_working_minutes,
-                "face_verified": r.face_verified,
-                "geofence_verified": r.geofence_verified,
+                "face_verified": bool(r.punch_in_face_verified or r.punch_out_face_verified),
+                "geofence_verified": bool(r.punch_in_gps_verified or r.punch_out_gps_verified),
             }
             for r in att_records
         ]
@@ -9348,7 +9571,7 @@ def create_app() -> FastAPI:
         inactive_faculty = sum(1 for f in all_faculty if not f.is_active)
         faculty_ids = [f.id for f in all_faculty]
 
-        # 2. Today's Attendance Records
+        # 2. Today's Attendance Records (Workday + Lecture)
         rec_q = db.query(models.AttendanceRecord).filter(
             models.AttendanceRecord.college_id == admin.college_id,
             models.AttendanceRecord.date == today,
@@ -9357,23 +9580,46 @@ def create_app() -> FastAPI:
             rec_q = rec_q.join(models.User, models.User.id == models.AttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
         today_records = rec_q.all()
 
-        present_today = sum(1 for r in today_records if r.status in (models.AttendanceStatus.PRESENT, models.AttendanceStatus.HALF_DAY, models.AttendanceStatus.PUNCHED_OUT, models.AttendanceStatus.ON_BREAK))
-        punched_in_faculty_ids = {r.user_id for r in today_records if r.punch_in_time is not None}
+        lec_rec_q = db.query(models.LectureAttendanceRecord).filter(
+            models.LectureAttendanceRecord.college_id == admin.college_id,
+            models.LectureAttendanceRecord.lecture_date == today,
+        )
+        if admin.role == models.UserRole.HOD:
+            lec_rec_q = lec_rec_q.join(models.User, models.User.id == models.LectureAttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
+        today_lec_records = lec_rec_q.all()
+
+        present_faculty_ids = {
+            r.user_id for r in today_records
+            if r.status in (models.AttendanceStatus.PRESENT, models.AttendanceStatus.HALF_DAY, models.AttendanceStatus.PUNCHED_OUT, models.AttendanceStatus.ON_BREAK)
+        } | {
+            lr.user_id for lr in today_lec_records if lr.punch_in_time is not None
+        }
+        present_today = len(present_faculty_ids)
+        punched_in_faculty_ids = {r.user_id for r in today_records if r.punch_in_time is not None} | {
+            lr.user_id for lr in today_lec_records if lr.punch_in_time is not None
+        }
         faculty_on_campus = sum(1 for r in today_records if r.punch_in_time is not None and r.punch_out_time is None and r.status != models.AttendanceStatus.ON_BREAK)
         late_arrivals = sum(1 for r in today_records if r.is_late)
 
-        # 3. Leaves deprecated and removed
+        # 3. Holiday check & Leaves deprecated
         on_leave_faculty_ids = set()
+        is_holiday_today = db.query(models.Holiday.id).filter(
+            models.Holiday.college_id == admin.college_id,
+            models.Holiday.date == today,
+        ).first() is not None
 
-        # 4. Scheduled Lectures for Today (Weekly Lectures + Approved Additional Lectures)
+        # 4. Scheduled Lectures for Today (Weekly Lectures matching date/recurring + Approved Additional Lectures)
         lec_q = db.query(models.WeeklyLecture).filter(
             models.WeeklyLecture.college_id == admin.college_id,
             models.WeeklyLecture.day_of_week == today_weekday,
             models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == today),
         )
         if admin.role == models.UserRole.HOD:
             lec_q = lec_q.filter(models.WeeklyLecture.department_id == admin.department_id)
-        weekly_today = lec_q.all()
+        weekly_today_all = lec_q.all()
+        weekly_today = [w for w in weekly_today_all if (getattr(w, "status", "scheduled") or "scheduled").lower() != "cancelled"]
+        cancelled_weekly_cnt = sum(1 for w in weekly_today_all if (getattr(w, "status", "scheduled") or "scheduled").lower() == "cancelled")
 
         addl_q = db.query(models.AdditionalLectureRequest).filter(
             models.AdditionalLectureRequest.college_id == admin.college_id,
@@ -9390,14 +9636,7 @@ def create_app() -> FastAPI:
         scheduled_lectures_today = len(weekly_today) + len(addl_today)
 
         # 5. Completed & Cancelled Lectures
-        comp_lec_q = db.query(models.LectureAttendanceRecord).filter(
-            models.LectureAttendanceRecord.college_id == admin.college_id,
-            models.LectureAttendanceRecord.lecture_date == today,
-            models.LectureAttendanceRecord.punch_out_time.isnot(None),
-        )
-        if admin.role == models.UserRole.HOD:
-            comp_lec_q = comp_lec_q.join(models.User, models.User.id == models.LectureAttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
-        completed_lectures = comp_lec_q.count()
+        completed_lectures = sum(1 for lr in today_lec_records if lr.punch_out_time is not None)
 
         canc_q = db.query(models.AdditionalLectureRequest).filter(
             models.AdditionalLectureRequest.college_id == admin.college_id,
@@ -9409,26 +9648,36 @@ def create_app() -> FastAPI:
                 models.User,
                 models.User.id == models.AdditionalLectureRequest.user_id,
             ).filter(models.User.department_id == admin.department_id)
-        cancelled_lectures = canc_q.count()
+        cancelled_lectures = cancelled_weekly_cnt + canc_q.count()
 
-        # 6. Absence Calculation: Faculty with scheduled attendance DUE who have not punched in and are not on leave
+        # 6. Absence Calculation: Faculty with scheduled attendance DUE who have not punched in (unless college holiday)
         due_faculty_ids = set()
-        for w in weekly_today:
-            if w.start_time <= now_time and w.user_id:
-                due_faculty_ids.add(w.user_id)
-        for a in addl_today:
-            try:
-                st = datetime.strptime(a.start_time, "%H:%M").time() if isinstance(a.start_time, str) else a.start_time
-                if st <= now_time:
-                    due_faculty_ids.add(a.user_id)
-            except Exception:
-                pass
+        if not is_holiday_today:
+            for w in weekly_today:
+                assigned_fid = w.substitute_faculty_id or w.user_id
+                if w.start_time <= now_time and assigned_fid:
+                    due_faculty_ids.add(assigned_fid)
+            for a in addl_today:
+                try:
+                    st = datetime.strptime(a.start_time, "%H:%M").time() if isinstance(a.start_time, str) else a.start_time
+                    if st <= now_time:
+                        due_faculty_ids.add(a.user_id)
+                except Exception:
+                    pass
 
         absent_faculty_ids = [fid for fid in due_faculty_ids if fid not in punched_in_faculty_ids and fid not in on_leave_faculty_ids]
         absent_today = len(absent_faculty_ids)
 
         # 7. Pending Approvals
         pending_leave_requests = 0
+
+        pending_addl_q = db.query(models.AdditionalLectureRequest).filter(
+            models.AdditionalLectureRequest.college_id == admin.college_id,
+            models.AdditionalLectureRequest.status == "pending",
+        )
+        if admin.role == models.UserRole.HOD:
+            pending_addl_q = pending_addl_q.join(models.User, models.User.id == models.AdditionalLectureRequest.user_id).filter(models.User.department_id == admin.department_id)
+        pending_additional_lectures = pending_addl_q.count()
 
         pending_avail_q = db.query(models.FacultyAvailability).filter(
             models.FacultyAvailability.college_id == admin.college_id,
@@ -9471,24 +9720,23 @@ def create_app() -> FastAPI:
 
         # 9. Visualisations: Department-wise Attendance
         dept_attendance = []
-        depts = db.query(models.Department).filter(
+        dept_q = db.query(models.Department).filter(
             models.Department.college_id == admin.college_id,
             models.Department.is_active.is_(True),
-        ).all()
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            dept_q = dept_q.filter(models.Department.id == admin.department_id)
+        depts = dept_q.all()
         for dept in depts:
-            d_fac_cnt = db.query(models.User.id).filter(
+            d_fac_rows = db.query(models.User.id).filter(
                 models.User.college_id == admin.college_id,
                 models.User.department_id == dept.id,
                 models.User.role == models.UserRole.FACULTY,
-            ).count()
-            d_pres_cnt = db.query(models.AttendanceRecord.id).join(
-                models.User, models.User.id == models.AttendanceRecord.user_id
-            ).filter(
-                models.AttendanceRecord.college_id == admin.college_id,
-                models.AttendanceRecord.date == today,
-                models.User.department_id == dept.id,
-                models.AttendanceRecord.status.in_((models.AttendanceStatus.PRESENT, models.AttendanceStatus.HALF_DAY, models.AttendanceStatus.PUNCHED_OUT, models.AttendanceStatus.ON_BREAK)),
-            ).count()
+                models.User.is_active.is_(True),
+            ).all()
+            d_fac_ids = {row[0] for row in d_fac_rows}
+            d_fac_cnt = len(d_fac_ids)
+            d_pres_cnt = len(d_fac_ids & present_faculty_ids)
             dept_attendance.append({
                 "department_id": dept.id,
                 "department_name": dept.name,
@@ -9500,20 +9748,29 @@ def create_app() -> FastAPI:
 
         # 10. Teaching Hours Overview
         total_scheduled_minutes = sum(
-            int((datetime.combine(today, w.end_time) - datetime.combine(today, w.start_time)).total_seconds() / 60)
+            _working_minutes(datetime.combine(today, w.start_time), datetime.combine(today, w.end_time))
             for w in weekly_today if w.end_time and w.start_time
+        ) + sum(
+            _working_minutes(
+                datetime.combine(today, datetime.strptime(a.start_time, "%H:%M").time() if isinstance(a.start_time, str) else a.start_time),
+                datetime.combine(today, datetime.strptime(a.end_time, "%H:%M").time() if isinstance(a.end_time, str) else a.end_time),
+            )
+            for a in addl_today if a.end_time and a.start_time
         )
-        total_completed_minutes = sum(r.net_working_minutes for r in today_records if r.net_working_minutes)
+        lecture_completed_minutes = sum(
+            _working_minutes(lr.punch_in_time, lr.punch_out_time or now_dt)
+            for lr in today_lec_records if lr.punch_in_time
+        )
+        campus_completed_minutes = sum(r.net_working_minutes or 0 for r in today_records)
+        total_completed_minutes = max(lecture_completed_minutes, campus_completed_minutes)
 
         # 11. Today's Lectures Feed & Upcoming Lectures
+        done_weekly_ids = {lr.weekly_lecture_id for lr in today_lec_records if lr.weekly_lecture_id and lr.punch_out_time}
+        done_addl_ids = {lr.additional_lecture_request_id for lr in today_lec_records if lr.additional_lecture_request_id and lr.punch_out_time}
         today_lectures_list = []
         for w in weekly_today:
-            fac = db.query(models.User).filter(models.User.id == w.user_id).first()
-            is_done = db.query(models.LectureAttendanceRecord.id).filter(
-                models.LectureAttendanceRecord.weekly_lecture_id == w.id,
-                models.LectureAttendanceRecord.lecture_date == today,
-                models.LectureAttendanceRecord.punch_out_time.isnot(None),
-            ).first() is not None
+            fac_id = w.substitute_faculty_id or w.user_id
+            fac = db.query(models.User).filter(models.User.id == fac_id).first() if fac_id else None
             today_lectures_list.append({
                 "id": w.id,
                 "subject": w.subject,
@@ -9521,17 +9778,34 @@ def create_app() -> FastAPI:
                 "room": w.room,
                 "start_time": str(w.start_time),
                 "end_time": str(w.end_time),
-                "is_completed": is_done,
+                "is_completed": w.id in done_weekly_ids,
                 "is_upcoming": w.start_time > now_time,
             })
+        for a in addl_today:
+            st = datetime.strptime(a.start_time, "%H:%M").time() if isinstance(a.start_time, str) else a.start_time
+            fac = a.user
+            today_lectures_list.append({
+                "id": a.id,
+                "subject": a.subject,
+                "faculty_name": fac.full_name if fac else "Faculty",
+                "room": a.room,
+                "start_time": str(a.start_time),
+                "end_time": str(a.end_time),
+                "is_completed": a.id in done_addl_ids,
+                "is_upcoming": st > now_time,
+            })
+        today_lectures_list.sort(key=lambda x: x["start_time"])
 
         upcoming_lectures = [lec for lec in today_lectures_list if lec["is_upcoming"]][:5]
 
-        # 12. Recent Attendance Activity (Latest 10)
+        # 12. Recent Attendance Activity (Latest 8)
         recent_activity = []
-        recent_punches = db.query(models.AttendanceRecord).filter(
+        recent_punches_q = db.query(models.AttendanceRecord).filter(
             models.AttendanceRecord.college_id == admin.college_id,
-        ).order_by(models.AttendanceRecord.updated_at.desc()).limit(8).all()
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            recent_punches_q = recent_punches_q.join(models.User, models.User.id == models.AttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
+        recent_punches = recent_punches_q.order_by(models.AttendanceRecord.updated_at.desc()).limit(8).all()
         for rp in recent_punches:
             u = rp.user
             recent_activity.append({
@@ -9547,10 +9821,13 @@ def create_app() -> FastAPI:
             })
 
         # 13. Recent Faculty Registrations (Latest 5)
-        recent_reg = db.query(models.User).filter(
+        recent_reg_q = db.query(models.User).filter(
             models.User.college_id == admin.college_id,
             models.User.role == models.UserRole.FACULTY,
-        ).order_by(models.User.created_at.desc()).limit(5).all()
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            recent_reg_q = recent_reg_q.filter(models.User.department_id == admin.department_id)
+        recent_reg = recent_reg_q.order_by(models.User.created_at.desc()).limit(5).all()
         recent_registrations = [
             {
                 "id": reg.id,
@@ -9579,11 +9856,14 @@ def create_app() -> FastAPI:
         ]
 
         # 15. Verification Failure Alerts (Biometric failures in last 48 hours)
-        fail_logs = db.query(models.BiometricVerificationLog).filter(
+        fail_logs_q = db.query(models.BiometricVerificationLog).filter(
             models.BiometricVerificationLog.college_id == admin.college_id,
             models.BiometricVerificationLog.result != models.VerificationResult.PASS,
             models.BiometricVerificationLog.created_at >= _utcnow() - timedelta(hours=48),
-        ).order_by(models.BiometricVerificationLog.created_at.desc()).limit(6).all()
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            fail_logs_q = fail_logs_q.join(models.User, models.User.id == models.BiometricVerificationLog.user_id).filter(models.User.department_id == admin.department_id)
+        fail_logs = fail_logs_q.order_by(models.BiometricVerificationLog.created_at.desc()).limit(6).all()
         verification_alerts = [
             {
                 "id": fl.id,
@@ -9613,6 +9893,7 @@ def create_app() -> FastAPI:
                 "pending_availability_requests": pending_availability_requests,
                 "pending_attendance_corrections": pending_attendance_corrections,
                 "pending_biometric_enrollments": pending_biometrics,
+                "pending_additional_lectures": pending_additional_lectures,
             },
             "visualisations": {
                 "daily_overview": {
@@ -9870,7 +10151,9 @@ def create_app() -> FastAPI:
                     models.WeeklyLecture.id != lecture.id,
                     models.WeeklyLecture.college_id == admin.college_id,
                     models.WeeklyLecture.is_active.is_(True),
+                    or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
                     models.WeeklyLecture.day_of_week == lecture.day_of_week,
+                    or_(models.WeeklyLecture.lecture_date.is_(None), models.WeeklyLecture.lecture_date == target_dt),
                     or_(
                         models.WeeklyLecture.user_id == fac.id,
                         models.WeeklyLecture.substitute_faculty_id == fac.id,
@@ -10577,7 +10860,7 @@ def create_app() -> FastAPI:
         db: Session = Depends(get_db),
     ):
         _ensure_default_payment_rate(db, admin.college_id)
-        now_dt = _utcnow()
+        now_dt = _attendance_now()
         dt_start = date_from or date(now_dt.year, now_dt.month, 1)
         dt_end = date_to or now_dt.date()
 
@@ -10602,7 +10885,9 @@ def create_app() -> FastAPI:
         )
         if faculty_id:
             fac_query = fac_query.filter(models.User.id == faculty_id)
-        if department_id:
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            fac_query = fac_query.filter(models.User.department_id == admin.department_id)
+        elif department_id:
             fac_query = fac_query.filter(models.User.department_id == department_id)
 
         faculty_list = fac_query.order_by(models.User.full_name.asc()).all()
@@ -10629,19 +10914,16 @@ def create_app() -> FastAPI:
 
             lec_recs = (
                 db.query(models.LectureAttendanceRecord)
-                .join(models.WeeklyLecture, models.LectureAttendanceRecord.weekly_lecture_id == models.WeeklyLecture.id)
                 .filter(
-                    models.WeeklyLecture.college_id == admin.college_id,
+                    models.LectureAttendanceRecord.college_id == admin.college_id,
+                    models.LectureAttendanceRecord.user_id == fac.id,
                     models.LectureAttendanceRecord.lecture_date >= dt_start,
                     models.LectureAttendanceRecord.lecture_date <= dt_end,
-                    or_(
-                        models.WeeklyLecture.substitute_faculty_id == fac.id,
-                        and_(
-                            models.WeeklyLecture.user_id == fac.id,
-                            models.WeeklyLecture.substitute_faculty_id.is_(None),
-                        ),
-                    ),
                     models.LectureAttendanceRecord.punch_in_time.isnot(None),
+                    or_(
+                        models.LectureAttendanceRecord.approval_status.is_(None),
+                        models.LectureAttendanceRecord.approval_status != "rejected",
+                    ),
                 )
                 .all()
             )
@@ -10652,8 +10934,9 @@ def create_app() -> FastAPI:
 
             for rec in lec_recs:
                 tot_punches += 1
-                if rec.punch_in_time and rec.weekly_lecture:
-                    sched_start = rec.weekly_lecture.start_time
+                sched_ref = rec.weekly_lecture or rec.additional_lecture_request
+                if rec.punch_in_time and sched_ref and sched_ref.start_time:
+                    sched_start = sched_ref.start_time
                     p_time = rec.punch_in_time.time() if hasattr(rec.punch_in_time, "time") else rec.punch_in_time
                     if p_time <= sched_start:
                         punctual_count += 1
@@ -10662,9 +10945,9 @@ def create_app() -> FastAPI:
                 if rec.punch_in_time and rec.punch_out_time:
                     dur_sec = (rec.punch_out_time - rec.punch_in_time).total_seconds()
                     total_duration_hours += max(0.5, dur_sec / 3600.0)
-                elif rec.weekly_lecture:
-                    st_mins = rec.weekly_lecture.start_time.hour * 60 + rec.weekly_lecture.start_time.minute
-                    et_mins = rec.weekly_lecture.end_time.hour * 60 + rec.weekly_lecture.end_time.minute
+                elif sched_ref and sched_ref.start_time and sched_ref.end_time:
+                    st_mins = sched_ref.start_time.hour * 60 + sched_ref.start_time.minute
+                    et_mins = sched_ref.end_time.hour * 60 + sched_ref.end_time.minute
                     total_duration_hours += max(0.5, (et_mins - st_mins) / 60.0)
                 else:
                     total_duration_hours += 1.0
@@ -11218,11 +11501,21 @@ def create_app() -> FastAPI:
         total_departments = db.query(models.Department).filter(models.Department.college_id == admin.college_id).count()
         active_departments = db.query(models.Department).filter(models.Department.college_id == admin.college_id, models.Department.is_active.is_(True)).count()
         total_hods = db.query(models.Department).filter(models.Department.college_id == admin.college_id, models.Department.hod_id.isnot(None)).count()
-        total_faculty_assigned = db.query(models.User).filter(models.User.college_id == admin.college_id, models.User.department_id.isnot(None), models.User.is_active.is_(True)).count()
+        total_faculty_assigned = db.query(models.User).filter(
+            models.User.college_id == admin.college_id,
+            models.User.department_id.isnot(None),
+            models.User.is_active.is_(True),
+            models.User.role == models.UserRole.FACULTY,
+        ).count()
 
         results = []
         for d in all_depts:
-            fac_count = db.query(models.User).filter(models.User.college_id == admin.college_id, models.User.department_id == d.id).count()
+            fac_count = db.query(models.User).filter(
+                models.User.college_id == admin.college_id,
+                models.User.department_id == d.id,
+                models.User.is_active.is_(True),
+                models.User.role == models.UserRole.FACULTY,
+            ).count()
             course_count = db.query(models.Course).filter(models.Course.college_id == admin.college_id, models.Course.department_id == d.id).count()
             subject_count = db.query(models.Subject).filter(models.Subject.college_id == admin.college_id, models.Subject.department_id == d.id).count()
             
@@ -12720,7 +13013,7 @@ def create_app() -> FastAPI:
 
         active_count = sum(1 for s in sessions if s.is_active)
         revoked_count = sum(1 for s in sessions if not s.is_active)
-        unique_devices = len(set(s.device_info for s in sessions if s.device_info)) or 1
+        unique_devices = len({s.device_info for s in sessions if s.device_info}) or (1 if sessions else 0)
 
         sec_events = (
             db.query(models.SecurityEvent)
@@ -12729,7 +13022,12 @@ def create_app() -> FastAPI:
             .limit(50)
             .all()
         )
-        failed_attempts_24h = sum(1 for e in sec_events if "failed" in (e.event_type or "").lower() or "login" in (e.event_type or "").lower())
+        cutoff_24h = _utcnow() - timedelta(hours=24)
+        failed_attempts_24h = sum(
+            1 for e in sec_events
+            if (e.created_at and e.created_at >= cutoff_24h)
+            and ("failed" in (e.event_type or "").lower() or "login" in (e.event_type or "").lower())
+        )
 
         items = []
         for s in sessions:
@@ -12765,7 +13063,12 @@ def create_app() -> FastAPI:
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
-        sess = db.query(models.UserSession).filter(models.UserSession.id == session_id).first()
+        sess = (
+            db.query(models.UserSession)
+            .join(models.User, models.UserSession.user_id == models.User.id)
+            .filter(models.UserSession.id == session_id, models.User.college_id == admin.college_id)
+            .first()
+        )
         if not sess:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
         sess.is_active = False
@@ -13127,7 +13430,7 @@ def create_app() -> FastAPI:
                     r.status.value if hasattr(r.status, "value") else str(r.status or "PRESENT"),
                     r.punch_in_time.isoformat() if r.punch_in_time else "",
                     r.punch_out_time.isoformat() if r.punch_out_time else "",
-                    r.total_work_minutes or 0,
+                    r.total_working_minutes or 0,
                     "PASS" if r.punch_in_face_verified else "NO",
                     "PASS" if r.punch_in_gps_verified else "NO",
                 ])

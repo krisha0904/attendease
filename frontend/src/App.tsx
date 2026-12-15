@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  BookOpen, CalendarPlus, CircleHelp, Clock3, FileSpreadsheet, Fingerprint, Landmark, MapPin,
-  KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserRound, Users, X,
+  BookOpen, CalendarPlus, CircleHelp, Clock3, FileEdit, FileSpreadsheet, Fingerprint, Landmark, MapPin,
+  KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserCheck, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
 import { useClock, useReloadable } from './hooks'
@@ -169,6 +169,10 @@ const staffNavigation: NavItem[] = [
   { key: 'attendance_tracker', label: 'Attendance Tracker', icon: Clock3 },
   { key: 'timesheet', label: 'Timesheet', icon: FileSpreadsheet },
   { key: 'additional_lectures', label: 'Additional Lecture', icon: CalendarPlus },
+  { key: 'availability', label: 'Availability', icon: UserCheck },
+  { key: 'attendance_corrections', label: 'Corrections', icon: FileEdit },
+  { key: 'enrollment', label: 'Face Verification', icon: Fingerprint },
+  { key: 'directory', label: 'Directory', icon: Users },
   { key: 'notifications', label: 'Notifications', icon: Bell },
   { key: 'profile', label: 'My Profile', icon: UserRound },
   { key: 'settings', label: 'Settings', icon: Settings },
@@ -2311,8 +2315,8 @@ function DirectoryPage() {
   )
 }
 
-function ProfilePage({ user }: { user: User }) {
-  const [activeTab, setActiveTab] = useState<'personal' | 'bank_pan' | 'security'>('personal')
+function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab?: 'personal' | 'bank_pan' | 'security' }) {
+  const [activeTab, setActiveTab] = useState<'personal' | 'bank_pan' | 'security'>(initialTab)
   const [profileData, setProfileData] = useState<any>(null)
   const [loadingProfile, setLoadingProfile] = useState(true)
 
@@ -2918,12 +2922,12 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
     const formattedDate = dDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
     const isToday = isoDate === localDate()
 
-    // Match lectures specifically scheduled for this calendar date, or fallback to weekday if recurring
+    // Match lectures specifically scheduled for this calendar date, or recurring weekly slots
     const dayLectures = lectureList.filter((lecture: any) => {
       if (lecture.lecture_date) {
         return lecture.lecture_date === isoDate
       }
-      return weekOffset === 0 && lecture.day_of_week === dayIndex
+      return lecture.day_of_week === dayIndex
     })
 
     return { day, dayIndex, isoDate, dDate, dayLectures, formattedDate, isToday }
@@ -3306,6 +3310,7 @@ function App() {
               people: <PeoplePage />,
               directory: <DirectoryPage />,
               notifications: <NotificationsPage />,
+              additional_lectures: <AdditionalLecturesPage user={user} />,
             }}
           />
           <footer className="app-footer">
@@ -3354,10 +3359,9 @@ function App() {
         </header>
         {logoutError && <div className="logout-warning">{logoutError}</div>}
         {pageMessage && <div className="notice notice-success"><Check size={17} />{pageMessage}</div>}
-        {(page === 'Dasboard ' || page === 'dashboard') && (isManager(user.role) ? <Dasboard user={user} navigate={selectPage} /> : <FacultyDashboardPage user={user} navigate={selectPage} />)}
+        {(page === 'Dasboard ' || page === 'dashboard') && <FacultyDashboardPage user={user} navigate={selectPage} />}
         {page === 'timetable' && <TimetablePage user={user} navigate={selectPage} />}
-        {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance') && <FacultyAttendanceTrackerPage user={user} />}
-        {page === 'attendance_history' && <FacultyAttendanceTrackerPage user={user} />}
+        {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance' || page === 'attendance_history') && <FacultyAttendanceTrackerPage user={user} />}
         {page === 'timesheet' && <TimesheetPage />}
         {(page === 'reports' || page === 'attendance_reports') && <ReportsPage user={user} />}
         {page === 'leave' && <LeavePage user={user} />}
@@ -3367,8 +3371,13 @@ function App() {
         {page === 'enrollment' && <FacultyBiometricsPage user={user} onUserUpdate={setUser} onComplete={completeEnrollment} />}
         {page === 'directory' && <DirectoryPage />}
         {page === 'notifications' && <NotificationsPage />}
-        {(page === 'profile' || page === 'settings') && <ProfilePage user={user} />}
-        {!navigation.some((item) => item.key === page) && (isManager(user.role) ? <Dasboard user={user} navigate={selectPage} /> : <FacultyDashboardPage user={user} navigate={selectPage} />)}
+        {(page === 'profile' || page === 'settings') && <ProfilePage key={page} user={user} initialTab={page === 'settings' ? 'security' : 'personal'} />}
+        {![
+          'dashboard', 'Dasboard ', 'timetable', 'attendance', 'attendance_tracker',
+          'mark_attendance', 'attendance_history', 'timesheet', 'reports', 'attendance_reports',
+          'leave', 'additional_lectures', 'availability', 'attendance_corrections',
+          'enrollment', 'directory', 'notifications', 'profile', 'settings',
+        ].includes(page) && <FacultyDashboardPage user={user} navigate={selectPage} />}
         <footer className="app-footer"><span>AttendEase · College attendance</span><span><ShieldCheck size={14} /> Secure session</span></footer>
       </main>
     </div>

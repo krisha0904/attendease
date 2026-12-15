@@ -309,7 +309,6 @@ export function VisitingFacultyPage({
         specialization: showEditModal.specialization,
         experience_years: showEditModal.experience_years,
         date_of_joining: showEditModal.date_of_joining,
-        address: '',
         designation: showEditModal.designation,
       })
       setActionSuccess('Faculty profile updated successfully!')
@@ -382,7 +381,21 @@ export function VisitingFacultyPage({
           <button
             type="button"
             className="button button-secondary"
-            onClick={() => alert('Exporting directory to CSV...')}
+            onClick={async () => {
+              try {
+                const res = await api.get('/admin/export/faculty', { responseType: 'blob' })
+                const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+                const link = document.createElement('a')
+                link.href = url
+                link.setAttribute('download', `visiting_faculty_${new Date().toISOString().split('T')[0]}.csv`)
+                document.body.appendChild(link)
+                link.click()
+                link.remove()
+                window.URL.revokeObjectURL(url)
+              } catch (err) {
+                setError(errorMessage(err))
+              }
+            }}
           >
             <Download size={15} /> Export CSV
           </button>

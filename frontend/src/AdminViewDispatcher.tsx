@@ -36,6 +36,7 @@ interface AdminViewProps {
     people?: React.ReactNode
     directory?: React.ReactNode
     notifications?: React.ReactNode
+    additional_lectures?: React.ReactNode
   }
 }
 
@@ -43,7 +44,7 @@ export function AdminViewDispatcher({
   page,
   user: _user,
   onNavigate,
-  existingComponents: _existingComponents = {},
+  existingComponents = {},
 }: AdminViewProps) {
   switch (page) {
     case 'dashboard':
@@ -78,6 +79,9 @@ export function AdminViewDispatcher({
 
     case 'attendance_corrections':
       return <AttendanceCorrectionsPage />
+
+    case 'additional_lectures':
+      return existingComponents.additional_lectures ? <>{existingComponents.additional_lectures}</> : <AdminDashboardPage onNavigate={onNavigate} />
 
     case 'availability':
       return <AvailabilityManagementPage />
