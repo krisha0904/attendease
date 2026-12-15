@@ -399,3 +399,39 @@ def test_desktop_accuracy_bounds_and_faculty_dashboard_lecture_lifecycle(client)
     assert lec_late["status"] == "in_progress"
     assert lec_late["can_punch_out"] is False
     assert lec_late["punch_out_window_closed"] is True
+
+
+def test_admin_dashboard_joins_with_super_admin_and_hod(client):
+    test_client, test_sessions, _ = client
+    now_dt = datetime.datetime(2026, 12, 14, 9, 5)
+    with test_sessions() as db:
+        _, _, _ = _seed_punch_fixture(db, now_dt)
+        college = db.query(models.College).first()
+        dept = db.query(models.Department).first()
+        for idx, role in enumerate((models.UserRole.SUPER_ADMIN, models.UserRole.HOD), start=1):
+            u = models.User(
+                college_id=college.id,
+                department_id=dept.id,
+                employee_id=f"ADM-{idx}",
+                full_name=f"Admin {role.value}",
+                email=f"{role.value}@apex.edu",
+                username=f"adm_{role.value}",
+                password_hash=hash_password("Password@12345"),
+                role=role,
+                is_active=True,
+            )
+            db.add(u)
+            db.flush()
+            sess = models.UserSession(
+                user_id=u.id,
+                refresh_token_hash=f"adm-{secrets.token_urlsafe(8)}",
+                is_active=True,
+                expires_at=now_dt + datetime.timedelta(days=1),
+                last_used=now_dt,
+            )
+            db.add(sess)
+            db.commit()
+            token = main._make_access_token(u, sess.id)
+            res = test_client.get("/admin/dashboard", headers={"Authorization": f"Bearer {token}"})
+            assert res.status_code == 200, res.text
+            assert "department_attendance" in res.json()["visualisations"]

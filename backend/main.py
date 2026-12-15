@@ -9354,7 +9354,7 @@ def create_app() -> FastAPI:
             models.AttendanceRecord.date == today,
         )
         if admin.role == models.UserRole.HOD:
-            rec_q = rec_q.join(models.User).filter(models.User.department_id == admin.department_id)
+            rec_q = rec_q.join(models.User, models.User.id == models.AttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
         today_records = rec_q.all()
 
         present_today = sum(1 for r in today_records if r.status in (models.AttendanceStatus.PRESENT, models.AttendanceStatus.HALF_DAY, models.AttendanceStatus.PUNCHED_OUT, models.AttendanceStatus.ON_BREAK))
@@ -9381,7 +9381,10 @@ def create_app() -> FastAPI:
             models.AdditionalLectureRequest.status == "approved",
         )
         if admin.role == models.UserRole.HOD:
-            addl_q = addl_q.filter(models.AdditionalLectureRequest.department_id == admin.department_id)
+            addl_q = addl_q.join(
+                models.User,
+                models.User.id == models.AdditionalLectureRequest.user_id,
+            ).filter(models.User.department_id == admin.department_id)
         addl_today = addl_q.all()
 
         scheduled_lectures_today = len(weekly_today) + len(addl_today)
@@ -9393,7 +9396,7 @@ def create_app() -> FastAPI:
             models.LectureAttendanceRecord.punch_out_time.isnot(None),
         )
         if admin.role == models.UserRole.HOD:
-            comp_lec_q = comp_lec_q.join(models.User).filter(models.User.department_id == admin.department_id)
+            comp_lec_q = comp_lec_q.join(models.User, models.User.id == models.LectureAttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
         completed_lectures = comp_lec_q.count()
 
         canc_q = db.query(models.AdditionalLectureRequest).filter(
@@ -9402,7 +9405,10 @@ def create_app() -> FastAPI:
             models.AdditionalLectureRequest.status == "cancelled",
         )
         if admin.role == models.UserRole.HOD:
-            canc_q = canc_q.filter(models.AdditionalLectureRequest.department_id == admin.department_id)
+            canc_q = canc_q.join(
+                models.User,
+                models.User.id == models.AdditionalLectureRequest.user_id,
+            ).filter(models.User.department_id == admin.department_id)
         cancelled_lectures = canc_q.count()
 
         # 6. Absence Calculation: Faculty with scheduled attendance DUE who have not punched in and are not on leave
@@ -9429,7 +9435,7 @@ def create_app() -> FastAPI:
             models.FacultyAvailability.status == "pending",
         )
         if admin.role == models.UserRole.HOD:
-            pending_avail_q = pending_avail_q.join(models.User).filter(models.User.department_id == admin.department_id)
+            pending_avail_q = pending_avail_q.join(models.User, models.User.id == models.FacultyAvailability.faculty_id).filter(models.User.department_id == admin.department_id)
         pending_availability_requests = pending_avail_q.count()
 
         pending_corr_q = db.query(models.AttendanceCorrection).filter(
@@ -9437,7 +9443,7 @@ def create_app() -> FastAPI:
             models.AttendanceCorrection.status == "pending",
         )
         if admin.role == models.UserRole.HOD:
-            pending_corr_q = pending_corr_q.join(models.User).filter(models.User.department_id == admin.department_id)
+            pending_corr_q = pending_corr_q.join(models.User, models.User.id == models.AttendanceCorrection.faculty_id).filter(models.User.department_id == admin.department_id)
         pending_attendance_corrections = pending_corr_q.count()
 
         pending_biometrics = _pending_biometric_count(db, admin)
@@ -9451,7 +9457,7 @@ def create_app() -> FastAPI:
                 models.AttendanceRecord.date == target_date,
             )
             if admin.role == models.UserRole.HOD:
-                t_rec = t_rec.join(models.User).filter(models.User.department_id == admin.department_id)
+                t_rec = t_rec.join(models.User, models.User.id == models.AttendanceRecord.user_id).filter(models.User.department_id == admin.department_id)
             t_rows = t_rec.all()
             p_cnt = sum(1 for r in t_rows if r.status in (models.AttendanceStatus.PRESENT, models.AttendanceStatus.HALF_DAY, models.AttendanceStatus.PUNCHED_OUT, models.AttendanceStatus.ON_BREAK))
             l_cnt = sum(1 for r in t_rows if r.is_late)
@@ -9475,7 +9481,9 @@ def create_app() -> FastAPI:
                 models.User.department_id == dept.id,
                 models.User.role == models.UserRole.FACULTY,
             ).count()
-            d_pres_cnt = db.query(models.AttendanceRecord.id).join(models.User).filter(
+            d_pres_cnt = db.query(models.AttendanceRecord.id).join(
+                models.User, models.User.id == models.AttendanceRecord.user_id
+            ).filter(
                 models.AttendanceRecord.college_id == admin.college_id,
                 models.AttendanceRecord.date == today,
                 models.User.department_id == dept.id,
