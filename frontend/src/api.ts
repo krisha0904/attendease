@@ -11,10 +11,10 @@ export const api = axios.create({
 
 export function saveTokens(accessToken: string, refreshToken: string) {
   try {
-    localStorage.setItem(ACCESS_KEY, accessToken)
-    localStorage.setItem(REFRESH_KEY, refreshToken)
     sessionStorage.setItem(ACCESS_KEY, accessToken)
     sessionStorage.setItem(REFRESH_KEY, refreshToken)
+    localStorage.removeItem(ACCESS_KEY)
+    localStorage.removeItem(REFRESH_KEY)
   } catch {
     // Ignore storage quota or access errors
   }
@@ -22,7 +22,8 @@ export function saveTokens(accessToken: string, refreshToken: string) {
 
 export function getAccessToken(): string | null {
   try {
-    return localStorage.getItem(ACCESS_KEY) || sessionStorage.getItem(ACCESS_KEY)
+    localStorage.removeItem(ACCESS_KEY)
+    return sessionStorage.getItem(ACCESS_KEY)
   } catch {
     return null
   }
@@ -30,7 +31,8 @@ export function getAccessToken(): string | null {
 
 export function getRefreshToken(): string | null {
   try {
-    return localStorage.getItem(REFRESH_KEY) || sessionStorage.getItem(REFRESH_KEY)
+    localStorage.removeItem(REFRESH_KEY)
+    return sessionStorage.getItem(REFRESH_KEY)
   } catch {
     return null
   }
@@ -39,8 +41,8 @@ export function getRefreshToken(): string | null {
 export function saveUser<T = unknown>(user: T) {
   try {
     const serialized = JSON.stringify(user)
-    localStorage.setItem(USER_KEY, serialized)
     sessionStorage.setItem(USER_KEY, serialized)
+    localStorage.removeItem(USER_KEY)
   } catch {
     // Ignore storage errors
   }
@@ -48,7 +50,8 @@ export function saveUser<T = unknown>(user: T) {
 
 export function getStoredUser<T = unknown>(): T | null {
   try {
-    const raw = localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY)
+    localStorage.removeItem(USER_KEY)
+    const raw = sessionStorage.getItem(USER_KEY)
     return raw ? (JSON.parse(raw) as T) : null
   } catch {
     return null

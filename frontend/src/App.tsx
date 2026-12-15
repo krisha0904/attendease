@@ -3200,16 +3200,17 @@ function EmptyState({ icon: Icon, title, detail }: { icon: typeof Bell; title: s
 
 function App() {
   const requestedPortal = portalFromPath(window.location.pathname)
-  const [user, setUser] = useState<User | null>(() => getStoredUser<User>())
-  const [page, setPage] = useState(() => localStorage.getItem('attendease_current_page') || 'dashboard')
+  const [user, setUser] = useState<User | null>(() => (getAccessToken() ? getStoredUser<User>() : null))
+  const [page, setPage] = useState(() => sessionStorage.getItem('attendease_current_page') || 'dashboard')
   const [pageMessage, setPageMessage] = useState('')
-  const [checking, setChecking] = useState(() => !getStoredUser() && Boolean(getAccessToken()))
+  const [checking, setChecking] = useState(() => Boolean(getAccessToken()))
   const [mobileMenu, setMobileMenu] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
   useEffect(() => {
+    localStorage.removeItem('attendease_current_page')
     if (!getAccessToken()) {
-      setChecking(false)
+      clearTokens()
       return
     }
     api.get<User>('/auth/me')
@@ -3254,7 +3255,7 @@ function App() {
   function acceptUser(nextUser: User) {
     setUser(nextUser)
     saveUser(nextUser)
-    const savedPage = localStorage.getItem('attendease_current_page') || 'dashboard'
+    const savedPage = sessionStorage.getItem('attendease_current_page') || 'dashboard'
     if (!isManager(nextUser.role) && nextUser.face_enrollment_status === 'not_enrolled') {
       setPage('enrollment')
     } else if (isManager(nextUser.role) && (savedPage === 'enrollment' || savedPage === 'Dasboard ')) {
@@ -3265,7 +3266,7 @@ function App() {
   }
 
   function completeEnrollment() {
-    const savedPage = localStorage.getItem('attendease_current_page') || 'dashboard'
+    const savedPage = sessionStorage.getItem('attendease_current_page') || 'dashboard'
     setPage(savedPage === 'enrollment' ? 'dashboard' : savedPage)
     setPageMessage('Your face has been successfully registered! It is pending administrator approval for face-verified attendance.')
   }
@@ -3278,6 +3279,7 @@ function App() {
       setLogoutError(errorMessage(error))
     } finally {
       clearTokens()
+      sessionStorage.removeItem('attendease_current_page')
       localStorage.removeItem('attendease_current_page')
       setUser(null)
       setPageMessage('')
@@ -3291,7 +3293,7 @@ function App() {
       return
     }
     setPage(key)
-    localStorage.setItem('attendease_current_page', key)
+    sessionStorage.setItem('attendease_current_page', key)
     setPageMessage('')
     setMobileMenu(false)
   }
