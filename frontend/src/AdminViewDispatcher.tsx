@@ -11,7 +11,6 @@ import { HolidayManagementPage } from './HolidayManagementPage'
 import { AttendanceManagementPage } from './AttendanceManagementPage'
 import { AttendanceCorrectionsPage } from './AttendanceCorrectionsPage'
 import { AvailabilityManagementPage } from './AvailabilityManagementPage'
-import { LeaveManagementPage } from './LeaveManagementPage'
 import { SubstituteManagementPage } from './SubstituteManagementPage'
 import { NotificationHubPage } from './NotificationHubPage'
 import { ReportsAnalyticsPage } from './ReportsAnalyticsPage'
@@ -85,9 +84,6 @@ export function AdminViewDispatcher({
 
     case 'availability':
       return <AvailabilityManagementPage />
-
-    case 'leave':
-      return <LeaveManagementPage onNavigateToTimetable={() => onNavigate('timetable')} />
 
     case 'substitute_faculty':
       return <SubstituteManagementPage onNavigateToTimetable={() => onNavigate('timetable')} />

@@ -82,6 +82,8 @@ export interface HonorariumItem {
   employee_id: string
   email: string
   department_name: string
+  qualification?: string | null
+  experience_years?: number | null
   completed_lectures: number
   total_hours_delivered: number
   punctuality_rate: number
@@ -1380,7 +1382,8 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
                         <td style={{ padding: '9px 10px' }}>
                           <strong style={{ color: '#0f172a' }}>{item.faculty_name}</strong>
                           <div style={{ fontSize: '11px', color: '#64748b' }}>
-                            ID: {item.employee_id || 'N/A'} · {item.email}
+                            ID: {item.employee_id || 'N/A'} · {item.qualification || 'Bachelor’s'}
+                            {item.experience_years ? ` (${item.experience_years} yrs)` : ''}
                           </div>
                         </td>
                         <td style={{ padding: '9px 10px' }}>
@@ -1446,7 +1449,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
                 Faculty Remuneration & Hourly Rate Matrices
               </h2>
               <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '0.25rem 0 0' }}>
-                Configure institutional baseline rates or customize compensation tiers per faculty member.
+                Automatic tiers: Bachelor’s ₹500/lec · Master’s ₹800/lec · Ph.D. ₹1,000/lec · Ph.D. + Experience ₹1,500/lec (add overrides below if needed).
               </p>
             </div>
             <button

@@ -93,11 +93,75 @@ def _probabilities(logits: np.ndarray) -> np.ndarray:
     return probabilities / total
 
 
+def _aligned_face_and_eyes(image: np.ndarray, face: np.ndarray) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """Return normalized 64x64 face crop and aligned 36x14 eye-band patch for temporal blink/liveness checks."""
+    img_h, img_w = image.shape[:2]
+    x, y, w, h = [int(round(v)) for v in face[:4]]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(img_w, x + max(w, 1)), min(img_h, y + max(h, 1))
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return None, None
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    face_roi = cv2.resize(gray[y0:y1, x0:x1], (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+    rx, ry, lx, ly = [float(v) for v in face[4:8]]
+    iod = float(np.hypot(lx - rx, ly - ry))
+    if iod < 8.0:
+        return face_roi, None
+    cx, cy = (rx + lx) * 0.5, (ry + ly) * 0.5
+    ew = int(round(iod * 1.75))
+    eh = max(8, int(round(iod * 0.55)))
+    ex0 = max(0, int(round(cx - ew * 0.5)))
+    ey0 = max(0, int(round(cy - eh * 0.5)))
+    ex1 = min(img_w, int(round(cx + ew * 0.5)))
+    ey1 = min(img_h, int(round(cy + eh * 0.5)))
+    if ex1 - ex0 < 12 or ey1 - ey0 < 6:
+        return face_roi, None
+    eye_patch = cv2.resize(gray[ey0:ey1, ex0:ex1], (36, 14), interpolation=cv2.INTER_AREA).astype(np.float32)
+    eye_std = float(np.std(eye_patch))
+    if eye_std > 1e-3:
+        eye_patch = (eye_patch - float(np.mean(eye_patch))) / eye_std
+    else:
+        eye_patch = eye_patch - float(np.mean(eye_patch))
+    return face_roi, eye_patch
+
+
+def _has_live_temporal_variation(
+    face_rois: list[np.ndarray | None],
+    eye_patches: list[np.ndarray | None],
+    instruction: str,
+) -> bool:
+    """Reject identical/static image bursts while preserving tolerance for real live webcam blink bursts."""
+    valid_faces = [roi for roi in face_rois if roi is not None]
+    if len(valid_faces) < 2:
+        return False
+    consec_diffs = [
+        float(np.mean(np.abs(valid_faces[idx] - valid_faces[idx - 1])))
+        for idx in range(1, len(valid_faces))
+    ]
+    if max(consec_diffs) < 0.25:
+        return False
+
+    if instruction == "blink":
+        valid_eyes = [patch for patch in eye_patches if patch is not None]
+        if len(valid_eyes) >= 2:
+            eye_spread = max(
+                float(np.mean(np.abs(valid_eyes[i] - valid_eyes[j])))
+                for i in range(len(valid_eyes))
+                for j in range(i + 1, len(valid_eyes))
+            )
+            if eye_spread < 0.08:
+                return False
+    return True
+
+
 def verify(instruction: str, frames: list[str]) -> dict[str, bool | float]:
     if not 4 <= len(frames) <= 12:
         return {"live": False, "score": 0.0}
     detector, anti_spoof_models = _load_models()
     real_scores = []
+    face_rois: list[np.ndarray | None] = []
+    eye_patches: list[np.ndarray | None] = []
 
     for frame in frames:
         image = _decode_frame(frame)
@@ -110,15 +174,22 @@ def verify(instruction: str, frames: list[str]) -> dict[str, bool | float]:
             if faces is None or len(faces) != 1 or float(faces[0][-1]) < 0.9:
                 return {"live": False, "score": 0.0}
 
+            face = faces[0]
             model_scores = []
             for scale, net in anti_spoof_models:
-                input_tensor = _expanded_face_crop(image, faces[0], scale)
+                input_tensor = _expanded_face_crop(image, face, scale)
                 if input_tensor is None:
                     return {"live": False, "score": 0.0}
                 net.setInput(input_tensor)
                 model_scores.append(_probabilities(net.forward())[1])
 
+        face_roi, eye_patch = _aligned_face_and_eyes(image, face)
+        face_rois.append(face_roi)
+        eye_patches.append(eye_patch)
         real_scores.append(float(np.mean(model_scores)))
+
+    if not _has_live_temporal_variation(face_rois, eye_patches, instruction):
+        return {"live": False, "score": 0.0}
 
     score = float(np.mean(real_scores))
     consistent_live_frames = sum(frame_score >= 0.5 for frame_score in real_scores)

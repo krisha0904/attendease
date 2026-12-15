@@ -101,7 +101,7 @@ def _seed_punch_fixture(db, now_dt: datetime.datetime):
         user_id=faculty.id,
         refresh_token_hash="pv-" + secrets.token_urlsafe(12),
         is_active=True,
-        expires_at=now_dt + datetime.timedelta(days=1),
+        expires_at=main._utcnow() + datetime.timedelta(days=1),
         last_used=now_dt,
     )
     db.add(sess)
@@ -426,7 +426,7 @@ def test_admin_dashboard_joins_with_super_admin_and_hod(client):
                 user_id=u.id,
                 refresh_token_hash=f"adm-{secrets.token_urlsafe(8)}",
                 is_active=True,
-                expires_at=now_dt + datetime.timedelta(days=1),
+                expires_at=main._utcnow() + datetime.timedelta(days=1),
                 last_used=now_dt,
             )
             db.add(sess)
@@ -435,3 +435,94 @@ def test_admin_dashboard_joins_with_super_admin_and_hod(client):
             res = test_client.get("/admin/dashboard", headers={"Authorization": f"Bearer {token}"})
             assert res.status_code == 200, res.text
             assert "department_attendance" in res.json()["visualisations"]
+
+
+def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(client):
+    test_client, test_sessions, monkeypatch = client
+    now_dt = datetime.datetime(2026, 12, 14, 9, 5)
+    monkeypatch.setattr(main, "_attendance_now", lambda: now_dt)
+
+    # 1. Pure unit checks for qualification/experience lecture honorarium rules
+    assert main._qualification_based_rate("B.Tech Computer Science", 0) == 500.0
+    assert main._qualification_based_rate("Bachelor's Degree", 4.0) == 500.0
+    assert main._qualification_based_rate("M.Tech Software Engineering", 2.0) == 800.0
+    assert main._qualification_based_rate("Master's in Data Science", 0) == 800.0
+    assert main._qualification_based_rate("Ph.D.", 0) == 1000.0
+    assert main._qualification_based_rate("PhD Physics", None) == 1000.0
+    assert main._qualification_based_rate("Ph.D. Computer Science", 5.0) == 1500.0
+
+    with test_sessions() as db:
+        _, _, token = _seed_punch_fixture(db, now_dt)
+        loc = db.query(models.CollegeLocation).first()
+        loc.min_gps_accuracy = 300.0
+        college = db.query(models.College).first()
+        dept = db.query(models.Department).first()
+
+        # Seed admin & four faculty profiles matching each honorarium tier
+        admin = models.User(
+            college_id=college.id,
+            department_id=dept.id,
+            employee_id="ADM-RATE",
+            full_name="Rate Admin",
+            email="rate_admin@apex.edu",
+            username="rate_admin",
+            password_hash=hash_password("Password@12345"),
+            role=models.UserRole.SUPER_ADMIN,
+            is_active=True,
+        )
+        db.add(admin)
+        db.flush()
+        admin_sess = models.UserSession(
+            user_id=admin.id,
+            refresh_token_hash=f"adm-r-{secrets.token_urlsafe(8)}",
+            is_active=True,
+            expires_at=main._utcnow() + datetime.timedelta(days=1),
+            last_used=now_dt,
+        )
+        db.add(admin_sess)
+
+        tier_specs = [
+            ("VF-B", "B.Tech", 0.0, 500.0),
+            ("VF-M", "M.Tech", 3.0, 800.0),
+            ("VF-P0", "Ph.D.", 0.0, 1000.0),
+            ("VF-PE", "Ph.D. AI", 6.0, 1500.0),
+        ]
+        for emp, qual, exp, _ in tier_specs:
+            db.add(models.User(
+                college_id=college.id,
+                department_id=dept.id,
+                employee_id=emp,
+                full_name=f"Fac {emp}",
+                email=f"{emp.lower()}@apex.edu",
+                username=emp.lower(),
+                password_hash=hash_password("Password@12345"),
+                role=models.UserRole.FACULTY,
+                qualification=qual,
+                experience_years=exp,
+                is_active=True,
+            ))
+        db.commit()
+        admin_token = main._make_access_token(admin, admin_sess.id)
+
+    # 2. Indoor GPS accuracy (e.g. 85m) when faculty is ~33m inside a 100m geofence MUST pass
+    headers = {"Authorization": f"Bearer {token}"}
+    indoor_res = test_client.post(
+        "/attendance/location-check",
+        json={"latitude": 23.0228, "longitude": 72.5714, "accuracy": 85.0, "action": "punch_in"},
+        headers=headers,
+    )
+    assert indoor_res.status_code == 200, indoor_res.text
+    body = indoor_res.json()
+    assert body["within_range"] is True
+    assert body["accuracy_ok"] is True
+    assert body["location_verified"] is True
+
+    # 3. Verify honorarium report returns exact tier rates for all faculty
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    rep = test_client.get("/admin/reports/honorarium", headers=admin_headers)
+    assert rep.status_code == 200, rep.text
+    by_emp = {item["employee_id"]: item["rate_per_lecture"] for item in rep.json()["items"]}
+    assert by_emp["VF-B"] == 500.0
+    assert by_emp["VF-M"] == 800.0
+    assert by_emp["VF-P0"] == 1000.0
+    assert by_emp["VF-PE"] == 1500.0

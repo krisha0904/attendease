@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   Clock3,
+  Eye,
   MapPin,
   RefreshCw,
   Wifi,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react'
 import { api, errorMessage } from './api'
 import { getLocation } from './App'
+import { useBlinkCapture } from './useBlinkCapture'
 
 export type PunchActionType = 'punch_in' | 'punch_out' | 'break_start' | 'break_end'
 
@@ -117,6 +119,23 @@ function actionHeading(action: PunchActionType): string {
   return 'Break End'
 }
 
+function classifyValidationError(msg: string): { title: string; isLocationError: boolean } {
+  const lower = msg.toLowerCase()
+  if (lower.includes('enrollment') || lower.includes('enroll') || lower.includes('pending admin approval')) {
+    return { title: 'Face Enrollment Required', isLocationError: false }
+  }
+  if (lower.includes('liveness') || lower.includes('challenge')) {
+    return { title: 'Liveness Check Failed', isLocationError: false }
+  }
+  if (lower.includes('face') || lower.includes('match') || lower.includes('detect')) {
+    return { title: 'Face Not Verified', isLocationError: false }
+  }
+  if (lower.includes('location') || lower.includes('geofence') || lower.includes('radius') || lower.includes('gps')) {
+    return { title: 'Location Validation Failed', isLocationError: true }
+  }
+  return { title: 'Punch Validation Failed', isLocationError: false }
+}
+
 export function PunchVerificationModal({
   userFullName,
   action,
@@ -128,10 +147,13 @@ export function PunchVerificationModal({
   onComplete,
   onSubmitPunch,
 }: PunchVerificationModalProps) {
-  const [step, setStep] = useState<'face' | 'location' | 'success'>(() => (requireFace ? 'face' : 'location'))
+  // Step 1: GPS Location verification (must pass before opening punching screen when requireGps is true)
+  const [step, setStep] = useState<'location' | 'face' | 'success'>(() =>
+    requireGps ? 'location' : requireFace ? 'face' : 'location'
+  )
   const [nowClock, setNowClock] = useState<Date>(() => new Date())
 
-  // Step 1: Face verification state
+  // Face punching & validation state (Step 2)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const [challenge, setChallenge] = useState<ChallengeResponse | null>(null)
@@ -141,10 +163,10 @@ export function PunchVerificationModal({
   const [faceError, setFaceError] = useState<string>('')
   const [faceProofToken, setFaceProofToken] = useState<string | undefined>(undefined)
 
-  // Step 2: Location verification state
+  // Location verification state (Step 1)
   const [coords, setCoords] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null)
   const [locCheck, setLocCheck] = useState<LocationCheckResponse | null>(null)
-  const [locLoading, setLocLoading] = useState<boolean>(() => !requireFace && requireGps)
+  const [locLoading, setLocLoading] = useState<boolean>(() => requireGps)
   const [locError, setLocError] = useState<string>('')
   const [submitting, setSubmitting] = useState<boolean>(false)
   const [locSecondsLeft, setLocSecondsLeft] = useState<number>(180)
@@ -185,6 +207,43 @@ export function PunchVerificationModal({
     streamRef.current = null
   }, [])
 
+  const handleBlinkCaptured = useCallback(
+    (frames: string[]) => {
+      stopCamera()
+      setFaceError('')
+      setFaceProofToken(undefined)
+      setCapturedFrames(frames)
+      setCapturedImage(frames[frames.length - 1])
+      setCapturePhase('captured')
+    },
+    [stopCamera],
+  )
+
+  const handleBlinkError = useCallback((msg: string) => {
+    setFaceError(msg)
+    setCapturePhase('ready')
+  }, [])
+
+  const blinkActive =
+    step === 'face' &&
+    Boolean(challenge) &&
+    !challengeRefreshing &&
+    capturePhase === 'ready' &&
+    !capturedImage
+
+  const {
+    blinkState,
+    statusText: blinkStatusText,
+    canManualFallback,
+    triggerManualCapture,
+    resetBlinkDetector,
+  } = useBlinkCapture({
+    active: blinkActive,
+    videoRef,
+    onCaptured: handleBlinkCaptured,
+    onError: handleBlinkError,
+  })
+
   const retakeFace = useCallback(() => {
     stopCamera()
     setFaceError('')
@@ -193,6 +252,7 @@ export function PunchVerificationModal({
     setCapturedImage('')
     setCapturedFrames([])
     setChallenge(null)
+    resetBlinkDetector()
     setChallengeRefreshing(true)
     const challengeAction = mode === 'lecture' && (action === 'punch_in' || action === 'punch_out')
       ? `lecture_${action}`
@@ -223,7 +283,7 @@ export function PunchVerificationModal({
       .catch((err) => {
         setFaceError(err instanceof Error ? err.message : 'Camera access was denied.')
       })
-  }, [action, mode, stopCamera])
+  }, [action, mode, resetBlinkDetector, stopCamera])
 
   useEffect(() => {
     if (step !== 'face') {
@@ -373,44 +433,10 @@ export function PunchVerificationModal({
     return () => window.clearInterval(timer)
   }, [step, successResult, completeOnce])
 
-  async function handleCapturePhoto() {
-    const video = videoRef.current
-    if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
-      setFaceError('Camera is not ready yet. Please wait a moment and try again.')
-      return
-    }
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) {
-      setFaceError('Could not read camera frame. Please try again.')
-      return
-    }
-    setFaceError('')
-    setFaceProofToken(undefined)
-    setCapturePhase('capturing')
-    const frames: string[] = []
-    try {
-      for (let i = 0; i < 6; i += 1) {
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-        frames.push(canvas.toDataURL('image/jpeg', 0.8))
-        await new Promise((resolve) => window.setTimeout(resolve, 180))
-      }
-    } catch (err) {
-      setCapturePhase('ready')
-      setFaceError(err instanceof Error ? err.message : 'Failed to capture photo.')
-      return
-    }
-    stopCamera()
-    setCapturedFrames(frames)
-    setCapturedImage(frames[frames.length - 1])
-    setCapturePhase('captured')
-  }
-
   async function handleFinalSubmit(tokenOverride?: string) {
     setSubmitting(true)
     setLocError('')
+    setFaceError('')
     try {
       const res = await onSubmitPunch({
         face_proof_token: tokenOverride ?? faceProofToken,
@@ -435,12 +461,29 @@ export function PunchVerificationModal({
     }
   }
 
+  function handleContinueFromLocation() {
+    if (requireGps && (!locCheck?.location_verified || locLoading)) {
+      setLocError('Please wait until your campus GPS location is verified.')
+      return
+    }
+    if (requireFace) {
+      setFaceError('')
+      setFaceProofToken(undefined)
+      setCapturedFrames([])
+      setCapturedImage('')
+      setCapturePhase('ready')
+      setStep('face')
+      return
+    }
+    void handleFinalSubmit()
+  }
+
   async function handleContinueAfterFace() {
     if (capturedFrames.length < 4) {
       setFaceError('Please capture your photo first.')
       return
     }
-    // If face step already verified for these frames (e.g. final punch submit failed when GPS wasn't required), submit directly
+    // If face step already verified for these frames (e.g. final punch submit retried), submit directly
     if (faceProofToken) {
       await handleFinalSubmit(faceProofToken)
       return
@@ -485,13 +528,7 @@ export function PunchVerificationModal({
       return
     }
 
-    if (requireGps) {
-      setLocLoading(true)
-      setLocSecondsLeft(180)
-      setStep('location')
-    } else {
-      await handleFinalSubmit(verifiedProofToken)
-    }
+    await handleFinalSubmit(verifiedProofToken)
   }
 
   const mapEmbedUrl = coords
@@ -501,119 +538,11 @@ export function PunchVerificationModal({
   const locMins = String(Math.floor(locSecondsLeft / 60)).padStart(2, '0')
   const locSecs = String(locSecondsLeft % 60).padStart(2, '0')
   const canConfirmLocation = !submitting && (requireGps ? !locLoading && Boolean(locCheck?.location_verified) : true)
+  const faceValidationInfo = faceError ? classifyValidationError(faceError) : null
 
   return (
     <div className="pv-backdrop" role="dialog" aria-modal="true" aria-label="Attendance verification">
-      {/* STEP 1: FACE VERIFICATION (matches Screenshot 1 for both Punch In & Punch Out) */}
-      {step === 'face' && (
-        <section className="pv-face-modal">
-          <header className="pv-top-bar">
-            <button type="button" className="pv-back-btn" onClick={onCancel} aria-label="Back">
-              <ArrowLeft size={19} />
-            </button>
-            <h2 className="pv-top-title">Face Verification</h2>
-            <span className="pv-top-spacer" />
-          </header>
-
-          <div className="pv-face-body">
-            <h3 className="pv-greeting">
-              {greeting}, {firstName} <span aria-hidden="true">👋</span>
-            </h3>
-            <p className="pv-subtitle">
-              Let&apos;s verify it&apos;s you before {actionLower}
-              {subjectLabel ? ` · ${subjectLabel}` : ''}
-            </p>
-
-            <div className="pv-time-pill">
-              <Clock3 size={14} className="pv-time-pill-icon" />
-              <span>{formatPillDateTime(nowClock)}</span>
-            </div>
-
-            {/* Rounded Camera Viewfinder with 4 Green Corner Brackets */}
-            <div className="pv-camera-box">
-              {capturedImage ? (
-                <img src={capturedImage} alt="Captured face preview" className="pv-camera-media" />
-              ) : (
-                <video ref={videoRef} autoPlay playsInline muted className="pv-camera-media" />
-              )}
-
-              <span className="pv-corner pv-corner-tl" />
-              <span className="pv-corner pv-corner-tr" />
-              <span className="pv-corner pv-corner-bl" />
-              <span className="pv-corner pv-corner-br" />
-
-              {capturePhase === 'captured' || capturePhase === 'verifying' ? (
-                <div className="pv-captured-badge" title="Photo captured">
-                  <Check size={18} strokeWidth={3} />
-                </div>
-              ) : (
-                challenge?.instruction && (
-                  <div className="pv-liveness-chip">
-                    <Camera size={13} />
-                    <span>{challenge.instruction.replaceAll('_', ' ')}</span>
-                  </div>
-                )
-              )}
-            </div>
-
-            {faceError && (
-              <div className="pv-error-alert">
-                <AlertCircle size={15} />
-                <span>{faceError}</span>
-              </div>
-            )}
-
-            {capturePhase === 'ready' || capturePhase === 'capturing' ? (
-              <div className="pv-face-footer">
-                <div className="pv-status-heading">
-                  {capturePhase === 'capturing' ? 'Capturing Photo…' : 'Align Your Face'}
-                </div>
-                <p className="pv-status-sub">
-                  {capturePhase === 'capturing'
-                    ? 'Hold steady while we verify live face frames'
-                    : 'Make sure your face is clearly visible inside the green frame'}
-                </p>
-                <button
-                  type="button"
-                  className="pv-primary-btn"
-                  disabled={capturePhase === 'capturing' || !challenge || challengeRefreshing}
-                  onClick={() => void handleCapturePhoto()}
-                >
-                  <Camera size={16} />
-                  <span>{capturePhase === 'capturing' ? 'Capturing…' : 'Capture Photo'}</span>
-                </button>
-              </div>
-            ) : (
-              <div className="pv-face-footer">
-                <div className="pv-status-heading">Photo Captured</div>
-                <p className="pv-status-sub">Make sure your face is clearly visible before continuing</p>
-                <button
-                  type="button"
-                  className="pv-primary-btn"
-                  disabled={capturePhase === 'verifying' || submitting || challengeRefreshing}
-                  onClick={() => void handleContinueAfterFace()}
-                >
-                  {capturePhase === 'verifying' || submitting
-                    ? 'Verifying Face…'
-                    : challengeRefreshing
-                    ? 'Preparing Retry…'
-                    : `Continue to ${actionLabel}`}
-                </button>
-                <button
-                  type="button"
-                  className="pv-retake-link"
-                  disabled={capturePhase === 'verifying' || submitting}
-                  onClick={retakeFace}
-                >
-                  Retake photo
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* STEP 2: LOCATION VERIFICATION (matches Screenshot 2) */}
+      {/* STEP 1: LOCATION VERIFICATION (must verify range before unlocking punch screen) */}
       {step === 'location' && (
         <section className="pv-loc-sheet">
           <div className="pv-sheet-handle" />
@@ -623,8 +552,12 @@ export function PunchVerificationModal({
                 <MapPin size={18} />
               </div>
               <div>
-                <h3 className="pv-loc-title">Location Verification</h3>
-                <p className="pv-loc-sub">Confirming you are within campus range</p>
+                <h3 className="pv-loc-title">Step 1 · Location Verification</h3>
+                <p className="pv-loc-sub">
+                  {requireFace
+                    ? `Verify campus range first to unlock ${actionLabel}`
+                    : `Confirming you are within campus range for ${actionLabel}`}
+                </p>
               </div>
             </div>
             <button type="button" className="pv-close-btn" onClick={onCancel} aria-label="Close">
@@ -762,10 +695,200 @@ export function PunchVerificationModal({
               type="button"
               className="pv-confirm-btn"
               disabled={!canConfirmLocation}
-              onClick={() => void handleFinalSubmit()}
+              onClick={handleContinueFromLocation}
             >
-              {submitting ? 'Submitting…' : `Confirm ${actionLabel}`}
+              {submitting
+                ? 'Submitting…'
+                : requireFace
+                ? `Continue to ${actionLabel}`
+                : `Confirm ${actionLabel}`}
             </button>
+          </div>
+        </section>
+      )}
+
+      {/* STEP 2: PUNCHING SCREEN (Face Capture + Post-Punch Validations) */}
+      {step === 'face' && (
+        <section className="pv-face-modal">
+          <header className="pv-top-bar">
+            <button
+              type="button"
+              className="pv-back-btn"
+              onClick={() => {
+                if (requireGps) {
+                  setFaceError('')
+                  setLocSecondsLeft(180)
+                  setStep('location')
+                } else {
+                  onCancel()
+                }
+              }}
+              aria-label={requireGps ? 'Back to GPS check' : 'Back'}
+            >
+              <ArrowLeft size={19} />
+            </button>
+            <h2 className="pv-top-title">
+              {requireGps ? `Step 2 · ${actionLabel}` : 'Face Verification'}
+            </h2>
+            <button type="button" className="pv-close-btn" onClick={onCancel} aria-label="Close">
+              <X size={17} />
+            </button>
+          </header>
+
+          <div className="pv-face-body">
+            <h3 className="pv-greeting">
+              {greeting}, {firstName} <span aria-hidden="true">👋</span>
+            </h3>
+            <p className="pv-subtitle">
+              Complete live face verification for {actionLower}
+              {subjectLabel ? ` · ${subjectLabel}` : ''}
+            </p>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', justifyContent: 'center', marginBottom: '10px' }}>
+              <div className="pv-time-pill" style={{ marginBottom: 0 }}>
+                <Clock3 size={14} className="pv-time-pill-icon" />
+                <span>{formatPillDateTime(nowClock)}</span>
+              </div>
+              {requireGps && locCheck?.location_verified && (
+                <div
+                  className="pv-time-pill"
+                  style={{
+                    marginBottom: 0,
+                    background: '#f0fdf4',
+                    borderColor: '#bbf7d0',
+                    color: '#15803d',
+                  }}
+                >
+                  <Check size={13} />
+                  <span>
+                    GPS Verified{locCheck.distance_m !== null ? ` · ${locCheck.distance_m} m` : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Rounded Camera Viewfinder with 4 Green Corner Brackets */}
+            <div className="pv-camera-box">
+              {capturedImage ? (
+                <img src={capturedImage} alt="Captured face preview" className="pv-camera-media" />
+              ) : (
+                <video ref={videoRef} autoPlay playsInline muted className="pv-camera-media" />
+              )}
+
+              <span className="pv-corner pv-corner-tl" />
+              <span className="pv-corner pv-corner-tr" />
+              <span className="pv-corner pv-corner-bl" />
+              <span className="pv-corner pv-corner-br" />
+
+              {capturePhase === 'captured' || capturePhase === 'verifying' ? (
+                <div className="pv-captured-badge" title="Live photo captured">
+                  <Check size={18} strokeWidth={3} />
+                </div>
+              ) : (
+                <div
+                  className="pv-liveness-chip"
+                  style={
+                    blinkState === 'blink_detected'
+                      ? { background: 'rgba(21, 128, 61, 0.92)' }
+                      : blinkState === 'waiting_blink'
+                      ? { background: 'rgba(2, 132, 199, 0.88)' }
+                      : undefined
+                  }
+                >
+                  <Eye size={13} />
+                  <span>{blinkStatusText}</span>
+                </div>
+              )}
+            </div>
+
+            {faceError && faceValidationInfo && (
+              <div className="pv-error-alert" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}>
+                  <AlertCircle size={15} />
+                  <span>{faceValidationInfo.title}</span>
+                </div>
+                <span style={{ fontSize: '12px', lineHeight: 1.4 }}>{faceError}</span>
+                {faceValidationInfo.isLocationError && requireGps && (
+                  <button
+                    type="button"
+                    className="pv-retake-link"
+                    style={{ marginTop: '2px', color: '#991b1b' }}
+                    onClick={() => {
+                      setFaceError('')
+                      setLocSecondsLeft(180)
+                      setStep('location')
+                    }}
+                  >
+                    Re-verify GPS Location
+                  </button>
+                )}
+              </div>
+            )}
+
+            {capturePhase === 'ready' || capturePhase === 'capturing' ? (
+              <div className="pv-face-footer">
+                <div className="pv-status-heading">
+                  {blinkState === 'blink_detected' || capturePhase === 'capturing'
+                    ? 'Blink Detected · Capturing Live Photo…'
+                    : 'Blink Naturally to Capture'}
+                </div>
+                <p className="pv-status-sub">
+                  {blinkState === 'waiting_blink'
+                    ? 'Look at the camera inside the green frame and blink once — live photo captures automatically'
+                    : blinkStatusText}
+                </p>
+                {canManualFallback ? (
+                  <button
+                    type="button"
+                    className="pv-primary-btn"
+                    disabled={capturePhase === 'capturing' || !challenge || challengeRefreshing}
+                    onClick={() => void triggerManualCapture()}
+                  >
+                    <Camera size={16} />
+                    <span>{capturePhase === 'capturing' ? 'Capturing…' : `Capture Manually for ${actionLabel}`}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pv-primary-btn"
+                    disabled
+                    style={{ opacity: 0.82, cursor: 'default' }}
+                  >
+                    <Eye size={16} />
+                    <span>
+                      {blinkState === 'blink_detected'
+                        ? 'Capturing Live Burst…'
+                        : 'Waiting for Live Blink…'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="pv-face-footer">
+                <div className="pv-status-heading">Live Photo Captured</div>
+                <p className="pv-status-sub">Submit to run anti-spoof &amp; face match for {actionLower}</p>
+                <button
+                  type="button"
+                  className="pv-primary-btn"
+                  disabled={capturePhase === 'verifying' || submitting || challengeRefreshing}
+                  onClick={() => void handleContinueAfterFace()}
+                >
+                  {capturePhase === 'verifying' || submitting
+                    ? 'Validating & Submitting…'
+                    : challengeRefreshing
+                    ? 'Preparing Retry…'
+                    : `Validate & ${actionLabel}`}
+                </button>
+                <button
+                  type="button"
+                  className="pv-retake-link"
+                  disabled={capturePhase === 'verifying' || submitting}
+                  onClick={retakeFace}
+                >
+                  Retake photo
+                </button>
+              </div>
+            )}
           </div>
         </section>
       )}

@@ -20,6 +20,7 @@ interface FacultyItem {
   qualification: string | null
   specialization: string | null
   experience_years: number | null
+  rate_per_lecture?: number
   date_of_joining: string | null
   is_active: boolean
   account_status: string
@@ -122,6 +123,7 @@ interface FacultyProfileData {
     assigned_lectures_per_week: number
     total_completed_lectures: number
     total_teaching_hours: number
+    rate_per_lecture?: number
     payment_rate_per_hour: number
     estimated_earnings: number
   }
@@ -132,6 +134,19 @@ interface FacultyProfileData {
     device_info: string | null
     is_active: boolean
   }>
+}
+
+function estimateRateFromQualification(qualification?: string | null, experienceYears?: number | string | null): number {
+  const raw = (qualification || '').trim().toLowerCase()
+  const exp = Number(experienceYears || 0)
+  const normalized = raw.replace(/[.\-]+/g, '').replace(/\bph\s+d\b/g, 'phd').replace(/\bm\s+(tech|sc|com|phil|ed|ba|ca|e|a)\b/g, 'm$1')
+  if (/\b(phd|dphil|doctorate|doctor of philosophy)\b/.test(normalized)) {
+    return exp > 0 ? 1500 : 1000
+  }
+  if (/\b(master|masters|msc|mtech|me|mba|mca|mcom|ma|mphil|llm|med|mfa|ms|md|pg|postgraduate)\b/.test(normalized)) {
+    return 800
+  }
+  return 500
 }
 
 export function VisitingFacultyPage({
@@ -302,14 +317,17 @@ export function VisitingFacultyPage({
     try {
       await api.put(`/admin/faculty/${showEditModal.id}`, {
         full_name: showEditModal.full_name,
-        phone: showEditModal.phone,
-        gender: showEditModal.gender,
-        department_id: showEditModal.department_id,
-        qualification: showEditModal.qualification,
-        specialization: showEditModal.specialization,
-        experience_years: showEditModal.experience_years,
-        date_of_joining: showEditModal.date_of_joining,
-        designation: showEditModal.designation,
+        phone: showEditModal.phone?.trim() || null,
+        gender: showEditModal.gender || null,
+        department_id: showEditModal.department_id ? Number(showEditModal.department_id) : null,
+        qualification: showEditModal.qualification?.trim() || null,
+        specialization: showEditModal.specialization?.trim() || null,
+        experience_years:
+          showEditModal.experience_years === null || String(showEditModal.experience_years) === ''
+            ? null
+            : Number(showEditModal.experience_years),
+        date_of_joining: showEditModal.date_of_joining || null,
+        designation: showEditModal.designation?.trim() || null,
       })
       setActionSuccess('Faculty profile updated successfully!')
       setShowEditModal(null)
@@ -546,7 +564,13 @@ export function VisitingFacultyPage({
                     </td>
                     <td>
                       <div>{f.specialization || 'General'}</div>
-                      <small className="muted">{f.qualification || 'Master’s / Ph.D.'}</small>
+                      <small className="muted">
+                        {f.qualification || 'Bachelor’s / Standard'}
+                        {f.experience_years ? ` · ${f.experience_years} yrs` : ''} ·{' '}
+                        <strong style={{ color: '#0369a1' }}>
+                          ₹{(f.rate_per_lecture ?? estimateRateFromQualification(f.qualification, f.experience_years)).toLocaleString()}/lec
+                        </strong>
+                      </small>
                     </td>
                     <td>
                       <div className="contact-meta">
@@ -1053,7 +1077,7 @@ export function VisitingFacultyPage({
                         <div className="admin-kpi-content">
                           <span className="admin-kpi-label">Estimated Honorarium</span>
                           <strong className="admin-kpi-value">₹ {profileData.workload_summary.estimated_earnings.toLocaleString()}</strong>
-                          <span className="admin-kpi-note">@ ₹{profileData.workload_summary.payment_rate_per_hour}/hr</span>
+                          <span className="admin-kpi-note">@ ₹{(profileData.workload_summary.rate_per_lecture ?? profileData.workload_summary.payment_rate_per_hour).toLocaleString()}/lec</span>
                         </div>
                       </div>
                     </div>
@@ -1224,9 +1248,10 @@ export function VisitingFacultyPage({
                     Highest Qualification
                     <input
                       type="text"
+                      list="faculty-qualification-options"
                       value={formData.qualification}
                       onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
-                      placeholder="e.g. Ph.D. in Computer Science"
+                      placeholder="e.g. Ph.D., M.Tech, B.Tech"
                     />
                   </label>
 
@@ -1245,9 +1270,17 @@ export function VisitingFacultyPage({
                     <input
                       type="number"
                       step="0.5"
+                      min="0"
                       value={formData.experience_years}
                       onChange={(e) => setFormData({ ...formData, experience_years: e.target.value })}
                     />
+                  </label>
+
+                  <label>
+                    Auto Lecture Honorarium Rate
+                    <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f0f9ff', border: '1px solid #bae6fd', color: '#0369a1', fontWeight: 700, fontSize: '13px' }}>
+                      ₹ {estimateRateFromQualification(formData.qualification, formData.experience_years).toLocaleString()} / lecture
+                    </div>
                   </label>
 
                   <label>
@@ -1361,8 +1394,10 @@ export function VisitingFacultyPage({
                     Highest Qualification
                     <input
                       type="text"
+                      list="faculty-qualification-options"
                       value={showEditModal.qualification || ''}
                       onChange={(e) => setShowEditModal({ ...showEditModal, qualification: e.target.value })}
+                      placeholder="e.g. Ph.D., M.Tech, B.Tech"
                     />
                   </label>
 
@@ -1373,6 +1408,29 @@ export function VisitingFacultyPage({
                       value={showEditModal.specialization || ''}
                       onChange={(e) => setShowEditModal({ ...showEditModal, specialization: e.target.value })}
                     />
+                  </label>
+
+                  <label>
+                    Teaching Experience (Years)
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={showEditModal.experience_years ?? ''}
+                      onChange={(e) =>
+                        setShowEditModal({
+                          ...showEditModal,
+                          experience_years: e.target.value === '' ? null : parseFloat(e.target.value),
+                        })
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    Auto Lecture Honorarium Rate
+                    <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f0f9ff', border: '1px solid #bae6fd', color: '#0369a1', fontWeight: 700, fontSize: '13px' }}>
+                      ₹ {estimateRateFromQualification(showEditModal.qualification, showEditModal.experience_years).toLocaleString()} / lecture
+                    </div>
                   </label>
                 </div>
               </div>
@@ -1397,6 +1455,13 @@ export function VisitingFacultyPage({
           </div>
         </div>
       )}
+      <datalist id="faculty-qualification-options">
+        <option value="B.Tech" />
+        <option value="Bachelor's Degree" />
+        <option value="M.Tech" />
+        <option value="Master's Degree" />
+        <option value="Ph.D." />
+      </datalist>
     </div>
   )
 }

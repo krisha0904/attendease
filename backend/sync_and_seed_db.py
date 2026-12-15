@@ -105,7 +105,7 @@ if not loc:
         latitude=23.022500,
         longitude=72.571400,
         geofence_radius=100.0,
-        min_gps_accuracy=50.0,
+        min_gps_accuracy=300.0,
         is_active=True,
     )
     db.add(loc)

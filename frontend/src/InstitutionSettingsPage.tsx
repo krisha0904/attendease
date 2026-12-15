@@ -67,7 +67,7 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
         setLatitude(location.latitude ?? 23.0225)
         setLongitude(location.longitude ?? 72.5714)
         setGeofenceRadius(location.geofence_radius ?? 100)
-        setMinGpsAccuracy(location.min_gps_accuracy ?? 50)
+        setMinGpsAccuracy(location.min_gps_accuracy ?? 300)
       }
 
       if (policy) {
@@ -260,11 +260,32 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
 
         {/* GPS Geofence & Location Perimeter */}
         <div className="panel">
-          <div className="panel-heading">
+            <div className="panel-heading">
             <div>
-              <h3>Attendance & GPS Geofence Perimeter</h3>
+              <h3>Attendance &amp; GPS Geofence Perimeter</h3>
               <p className="muted">Define the institutional centroid coordinate and acceptable punch-in perimeter.</p>
             </div>
+            <button
+              type="button"
+              className="button button-secondary button-sm"
+              onClick={() => {
+                if (!navigator.geolocation) {
+                  setError('Browser geolocation is unavailable.')
+                  return
+                }
+                navigator.geolocation.getCurrentPosition(
+                  ({ coords }) => {
+                    setLatitude(Number(coords.latitude.toFixed(6)))
+                    setLongitude(Number(coords.longitude.toFixed(6)))
+                    setSuccessMsg(`Captured current GPS coordinates (±${Math.round(coords.accuracy)}m accuracy). Click Save Changes to apply.`)
+                  },
+                  (err) => setError(err.message || 'Could not detect current GPS coordinates.'),
+                  { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 },
+                )
+              }}
+            >
+              <Compass size={14} /> Use Current Campus GPS
+            </button>
           </div>
           <div className="form-grid">
             <label>
@@ -299,13 +320,13 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
               />
             </label>
             <label>
-              Minimum Device GPS Accuracy (meters)
+              Maximum Allowed GPS Accuracy (meters)
               <input
                 type="number"
                 min="5"
-                max="500"
+                max="5000"
                 value={minGpsAccuracy}
-                onChange={(e) => setMinGpsAccuracy(parseFloat(e.target.value) || 50)}
+                onChange={(e) => setMinGpsAccuracy(parseFloat(e.target.value) || 300)}
                 required
               />
             </label>

@@ -99,7 +99,7 @@ class CollegeLocation(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     geofence_radius = Column(Float, default=100.0)  # meters
-    min_gps_accuracy = Column(Float, default=50.0)  # meters
+    min_gps_accuracy = Column(Float, default=300.0)  # meters
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  BookOpen, CalendarPlus, CircleHelp, Clock3, FileEdit, FileSpreadsheet, Fingerprint, Landmark, MapPin,
+  BookOpen, CalendarPlus, CircleHelp, Clock3, Eye, FileEdit, FileSpreadsheet, Fingerprint, Landmark, MapPin,
   KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserCheck, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
@@ -15,6 +15,7 @@ import { FacultyAvailabilityPage } from './FacultyAvailabilityPage'
 import { FacultyCorrectionsPage } from './FacultyCorrectionsPage'
 import { TimesheetPage } from './TimesheetPage'
 import { PunchVerificationModal, type PunchActionType, type PunchSuccessResult } from './PunchVerificationModal'
+import { useBlinkCapture } from './useBlinkCapture'
 
 type Role = 'super_admin' | 'college_admin' | 'hod' | 'attendance_manager' | 'read_only_admin' | 'faculty' | 'staff'
 type Portal = 'admin' | 'user'
@@ -919,6 +920,35 @@ export function CaptureDialog({ instruction, title, captureLabel, consent, onCon
       : '',
   )
 
+  const consentReady = onConsentChange === undefined || Boolean(consent)
+
+  const handleBlinkCaptured = useCallback(
+    (frames: string[]) => {
+      setCapturedImage(frames[frames.length - 1])
+      setCaptureState('verifying')
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+      onCapture(frames)
+    },
+    [onCapture],
+  )
+
+  const handleBlinkError = useCallback((msg: string) => {
+    setCameraError(msg)
+  }, [])
+
+  const {
+    blinkState,
+    statusText: blinkStatusText,
+    canManualFallback,
+    triggerManualCapture,
+  } = useBlinkCapture({
+    active: captureState === 'ready' && !capturedImage && !cameraError && consentReady,
+    videoRef,
+    onCaptured: handleBlinkCaptured,
+    onError: handleBlinkError,
+  })
+
   useEffect(() => {
     let active = true
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -943,51 +973,28 @@ export function CaptureDialog({ instruction, title, captureLabel, consent, onCon
     }
   }, [])
 
-  async function capture() {
-    const video = videoRef.current
-    if (!video || video.videoWidth === 0 || video.videoHeight === 0) {
-      setCameraError('The camera is not ready yet. Please wait a moment and try again.')
-      return
-    }
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const context = canvas.getContext('2d')
-    if (!context) {
-      setCameraError('Could not access the camera image. Please try again.')
-      return
-    }
-    const frames: string[] = []
-    setCaptureState('capturing')
-    try {
-      for (let index = 0; index < 6; index += 1) {
-        context.drawImage(video, 0, 0, canvas.width, canvas.height)
-        frames.push(canvas.toDataURL('image/jpeg', 0.78))
-        await new Promise((resolve) => window.setTimeout(resolve, 220))
-      }
-    } catch (error) {
-      setCaptureState('ready')
-      setCameraError(error instanceof Error ? error.message : 'Could not capture the camera image. Please try again.')
-      return
-    }
-    setCapturedImage(frames[frames.length - 1])
-    setCaptureState('verifying')
-    streamRef.current?.getTracks().forEach((track) => track.stop())
-    streamRef.current = null
-    onCapture(frames)
-  }
-
   return (
     <div className="modal-backdrop" role="presentation">
       <section className="capture-modal" role="dialog" aria-modal="true" aria-labelledby="capture-title">
         <div className="modal-top"><div><div className="eyebrow">{instruction ? 'LIVE VERIFICATION' : 'FACE REGISTRATION'}</div><h2 id="capture-title">{title || 'Complete your face check'}</h2></div><button className="icon-button" aria-label="Close camera" onClick={onCancel}><X size={19} /></button></div>
         <div className="camera-frame">{capturedImage ? <img className="captured-face" src={capturedImage} alt="Captured face" /> : <video ref={videoRef} autoPlay playsInline muted />}<div className="camera-guide" /></div>
-        {instruction && <div className="challenge-instruction"><span className="challenge-icon"><Camera size={17} /></span><div><strong>Follow the instruction</strong><span>{instruction.replaceAll('_', ' ')}</span></div></div>}
+        <div className="challenge-instruction"><span className="challenge-icon"><Eye size={17} /></span><div><strong>{consentReady ? (blinkState === 'blink_detected' ? 'Blink detected!' : 'Blink to capture live photo') : 'Confirm consent below'}</strong><span>{consentReady ? blinkStatusText : 'Check the consent box, then blink naturally in front of the camera'}</span></div></div>
         {onConsentChange && <label className="consent-check capture-consent"><input type="checkbox" checked={Boolean(consent)} onChange={(event) => onConsentChange(event.target.checked)} /><span>I agree to register my face for attendance verification.</span></label>}
         {cameraError && <ErrorBanner message={cameraError} />}
-        {instruction && <p className="muted small-copy">Keep your face centered and allow camera access. A short camera sequence checks for a live face.</p>}
-        {!instruction && <p className="muted small-copy">{captureState === 'capturing' ? 'Capturing face…' : captureState === 'verifying' || busy ? 'Photo captured. Verifying your face…' : 'Camera ready.'}</p>}
-        <div className="modal-actions"><button className="button button-secondary" onClick={onCancel} disabled={busy || captureState !== 'ready'}>Cancel</button><button className="button button-primary" onClick={() => void capture()} disabled={busy || captureState !== 'ready' || Boolean(cameraError) || (onConsentChange !== undefined && !consent)}>{busy || captureState === 'verifying' ? 'Verifying…' : captureState === 'capturing' ? 'Capturing…' : captureLabel || 'Capture and verify'} {!busy && captureState === 'ready' && <ChevronRight size={16} />}</button></div>
+        <p className="muted small-copy">{captureState === 'verifying' || busy ? 'Live photo captured. Verifying with anti-spoof & face recognition…' : 'Keep your face inside the guide and blink naturally — live photo captures automatically.'}</p>
+        <div className="modal-actions">
+          <button className="button button-secondary" onClick={onCancel} disabled={busy || captureState !== 'ready'}>Cancel</button>
+          {canManualFallback ? (
+            <button className="button button-primary" onClick={() => void triggerManualCapture()} disabled={busy || captureState !== 'ready' || Boolean(cameraError) || !consentReady}>
+              {busy || captureState === 'verifying' ? 'Verifying…' : captureLabel || 'Capture Manually'} {!busy && captureState === 'ready' && <ChevronRight size={16} />}
+            </button>
+          ) : (
+            <button className="button button-primary" disabled style={{ opacity: 0.82 }}>
+              <Eye size={16} />
+              <span>{busy || captureState === 'verifying' ? 'Verifying…' : consentReady ? 'Blink to Capture…' : 'Check Consent First'}</span>
+            </button>
+          )}
+        </div>
       </section>
     </div>
   )
@@ -1008,12 +1015,46 @@ export function getLocation(): Promise<{ latitude: number; longitude: number; ac
       }
       return new Error(error.message || 'Could not verify your location.')
     }
+
+    // Refine coarse initial readings for up to 2.2s to lock onto a sharper GPS fix when inside campus
+    const settleBestFix = (initial: { latitude: number; longitude: number; accuracy: number }) => {
+      if (initial.accuracy <= 60 || typeof navigator.geolocation.watchPosition !== 'function') {
+        resolve(initial)
+        return
+      }
+      let best = initial
+      let settled = false
+      let watchId = 0
+      const finish = () => {
+        if (settled) return
+        settled = true
+        if (watchId) navigator.geolocation.clearWatch(watchId)
+        window.clearTimeout(timer)
+        resolve(best)
+      }
+      const timer = window.setTimeout(finish, 2200)
+      try {
+        watchId = navigator.geolocation.watchPosition(
+          ({ coords }) => {
+            if (coords.accuracy < best.accuracy) {
+              best = { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }
+              if (best.accuracy <= 60) finish()
+            }
+          },
+          () => finish(),
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 2200 },
+        )
+      } catch {
+        finish()
+      }
+    }
+
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
+      ({ coords }) => settleBestFix({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
       (error) => {
         if (error.code === error.TIMEOUT || error.code === error.POSITION_UNAVAILABLE) {
           navigator.geolocation.getCurrentPosition(
-            ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
+            ({ coords }) => settleBestFix({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),
             (fallbackErr) => reject(formatGeoError(fallbackErr)),
             { enableHighAccuracy: false, maximumAge: 15_000, timeout: 10_000 },
           )

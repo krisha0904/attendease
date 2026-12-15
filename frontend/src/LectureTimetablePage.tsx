@@ -1227,6 +1227,12 @@ export function LectureTimetablePage() {
 
             <form onSubmit={handleSubmitAddEdit}>
               <div className="admin-modal-body">
+                {feedback?.type === 'error' && (
+                  <div className="conflict-warning-box" style={{ marginBottom: 12 }}>
+                    <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 2, color: '#dc2626' }} />
+                    <span style={{ color: '#991b1b', fontSize: 12.5 }}>{feedback.message}</span>
+                  </div>
+                )}
                 {/* Conflict warning banner */}
                 {conflictWarning && (
                   <div className="conflict-warning-box">

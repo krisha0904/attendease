@@ -5,9 +5,8 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-load_dotenv()
-
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 DEFAULT_SQLITE_PATH = os.path.join(BASE_DIR, "attendease_dev.db")
 DEFAULT_SQLITE_URL = f"sqlite:///{DEFAULT_SQLITE_PATH.replace(os.sep, '/')}"
 
@@ -49,6 +48,7 @@ else:
             pass
         DATABASE_URL = normalized_url
         engine = candidate_engine
+        print("Database: Connected to Primary MySQL database.")
     except Exception as e:
         print(f"Notice: Primary database ({DATABASE_URL}) unreachable: {e}. Falling back to SQLite ({DEFAULT_SQLITE_URL}).")
         engine = create_engine(DEFAULT_SQLITE_URL, connect_args={"check_same_thread": False}, pool_pre_ping=True)

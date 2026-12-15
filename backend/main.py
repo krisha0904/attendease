@@ -5,6 +5,7 @@ import hmac
 import io
 import math
 import os
+import re
 import secrets
 import smtplib
 from datetime import date, datetime, time as time_type, timedelta, timezone
@@ -669,7 +670,7 @@ class LocationUpdate(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     geofence_radius: float = Field(gt=0, le=5000)
-    min_gps_accuracy: float = Field(gt=0, le=1000)
+    min_gps_accuracy: float = Field(gt=0, le=5000)
 
 
 class ShiftCreate(BaseModel):
@@ -1236,9 +1237,22 @@ def _verify_face(
             .first()
         )
         if template is None:
+            enroll_st = (
+                user.face_enrollment_status.value
+                if hasattr(user.face_enrollment_status, "value")
+                else str(user.face_enrollment_status or "not_enrolled")
+            )
+            if enroll_st == "pending_approval":
+                enroll_msg = "Face not verified: your biometric enrollment is currently pending admin approval."
+            elif enroll_st == "rejected":
+                enroll_msg = "Face not verified: your biometric enrollment was rejected. Please re-enroll in Face Verification."
+            elif enroll_st == "re_enrollment_required":
+                enroll_msg = "Face not verified: biometric re-enrollment is required before punching attendance."
+            else:
+                enroll_msg = "Face not verified: approved biometric enrollment is required before punching attendance."
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Approved biometric enrollment is required before attendance.",
+                detail=enroll_msg,
             )
 
     try:
@@ -1344,6 +1358,50 @@ def _verify_face_or_proof(
     return verified
 
 
+def _qualification_based_rate(qualification: str | None, experience_years: float | None) -> float:
+    """Calculate per-lecture honorarium amount from faculty qualification and experience:
+    - PhD + experience (> 0 years): 1500
+    - PhD (no experience): 1000
+    - Master's degree: 800
+    - Bachelor's / normal / unspecified: 500
+    """
+    raw = (qualification or "").strip().lower()
+    exp = float(experience_years or 0.0)
+    normalized = re.sub(r"[.\-]+", "", raw)
+    normalized = re.sub(r"\bph\s+d\b", "phd", normalized)
+    normalized = re.sub(r"\bm\s+(tech|sc|com|phil|ed|ba|ca|e|a)\b", r"m\1", normalized)
+    if re.search(r"\b(phd|dphil|doctorate|doctor of philosophy)\b", normalized):
+        return 1500.0 if exp > 0 else 1000.0
+    if re.search(r"\b(master|masters|msc|mtech|me|mba|mca|mcom|ma|mphil|llm|med|mfa|ms|md|pg|postgraduate)\b", normalized):
+        return 800.0
+    return 500.0
+
+
+def _resolve_faculty_rates(
+    db: Session,
+    college_id: int,
+    user: models.User,
+    spec_rate: models.FacultyPaymentRate | None = None,
+) -> tuple[float, float]:
+    """Return (rate_per_lecture, rate_per_hour) honoring explicit custom faculty override first,
+    otherwise computing the tier dynamically from qualification and experience."""
+    if spec_rate is None:
+        spec_rate = (
+            db.query(models.FacultyPaymentRate)
+            .filter(
+                models.FacultyPaymentRate.college_id == college_id,
+                models.FacultyPaymentRate.faculty_id == user.id,
+            )
+            .first()
+        )
+    if spec_rate is not None and spec_rate.rate_per_lecture and spec_rate.rate_per_lecture > 0:
+        hr = float(spec_rate.rate_per_hour) if spec_rate.rate_per_hour and spec_rate.rate_per_hour > 0 else float(spec_rate.rate_per_lecture)
+        return float(spec_rate.rate_per_lecture), hr
+
+    qual_rate = _qualification_based_rate(user.qualification, user.experience_years)
+    return qual_rate, qual_rate
+
+
 def _evaluate_location(
     db: Session,
     user: models.User,
@@ -1373,7 +1431,7 @@ def _evaluate_location(
         distance = _haversine_m(latitude, longitude, location.latitude, location.longitude)
         if accuracy > location.min_gps_accuracy:
             failure = "gps_accuracy_too_low"
-        elif distance + accuracy > location.geofence_radius:
+        elif distance > location.geofence_radius:
             failure = "outside_geofence"
 
     return {
@@ -2072,17 +2130,48 @@ def _pending_leave_count(db: Session, admin: models.User) -> int:
 
 
 def _pending_biometric_count(db: Session, admin: models.User) -> int:
-    query = (
-        db.query(models.BiometricEnrollment.id)
-        .join(models.User, models.User.id == models.BiometricEnrollment.user_id)
-        .filter(
-            models.BiometricEnrollment.college_id == admin.college_id,
-            models.BiometricEnrollment.status == models.BiometricStatus.PENDING_APPROVAL,
-        )
+    query = db.query(models.User.id).filter(
+        models.User.college_id == admin.college_id,
+        models.User.role == models.UserRole.FACULTY,
+        models.User.face_enrollment_status == models.BiometricStatus.PENDING_APPROVAL,
     )
     if admin.role == models.UserRole.HOD:
         query = query.filter(models.User.department_id == admin.department_id)
     return query.count()
+
+
+def _notify_college_reviewers(
+    db: Session,
+    faculty: models.User,
+    title: str,
+    message: str,
+    action_url: str | None = None,
+) -> None:
+    reviewers = db.query(models.User).filter(
+        models.User.college_id == faculty.college_id,
+        models.User.is_active.is_(True),
+        models.User.id != faculty.id,
+        or_(
+            models.User.role.in_([models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN]),
+            and_(
+                models.User.role == models.UserRole.HOD,
+                models.User.department_id == faculty.department_id,
+            )
+            if faculty.department_id is not None
+            else False,
+        ),
+    ).all()
+    for reviewer in reviewers:
+        db.add(
+            models.Notification(
+                user_id=reviewer.id,
+                college_id=faculty.college_id,
+                title=title,
+                message=message,
+                type="info",
+                action_url=action_url,
+            )
+        )
 
 
 def _auto_sync_missing_columns(target_engine):
@@ -2096,6 +2185,17 @@ def _auto_sync_missing_columns(target_engine):
         is_sqlite = getattr(target_engine, "dialect", None) and target_engine.dialect.name == "sqlite"
         quote_char = '"' if is_sqlite else '`'
         with target_engine.connect() as conn:
+            # Remove leftover unused/deprecated tables that are no longer part of models.py
+            deprecated_tables = ("leave_applications", "leave_balances", "leave_types", "tasks", "projects", "alembic_version")
+            for legacy_tbl in deprecated_tables:
+                if legacy_tbl in existing_tables and legacy_tbl not in Base.metadata.tables:
+                    try:
+                        conn.execute(text(f"DROP TABLE IF EXISTS {quote_char}{legacy_tbl}{quote_char}"))
+                        conn.commit()
+                        logger.info(f"Removed deprecated/extra table: {legacy_tbl}")
+                    except Exception as ex:
+                        logger.warning(f"Could not drop extra table {legacy_tbl}: {ex}")
+
             for table_name, table in Base.metadata.tables.items():
                 if table_name in existing_tables:
                     existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
@@ -2131,6 +2231,14 @@ def _auto_sync_missing_columns(target_engine):
                                 logger.info(f"Auto-synced missing column: {table_name}.{col.name}")
                             except Exception as ex:
                                 logger.warning(f"Could not auto-add column {table_name}.{col.name}: {ex}")
+
+            # Upgrade legacy overly-strict 50m GPS accuracy default so indoor campus fixes succeed reliably
+            if "college_locations" in existing_tables:
+                try:
+                    conn.execute(text("UPDATE college_locations SET min_gps_accuracy = 300.0 WHERE min_gps_accuracy IS NULL OR min_gps_accuracy <= 50.0"))
+                    conn.commit()
+                except Exception as ex:
+                    logger.warning(f"Could not update legacy min_gps_accuracy default: {ex}")
     except Exception as e:
         logger.warning(f"Auto-sync columns check error: {e}")
 
@@ -2150,6 +2258,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
+        allow_origin_regex=os.getenv("CORS_ORIGIN_REGEX", r"^https://.*\.vercel\.app$"),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
@@ -3068,7 +3177,7 @@ def create_app() -> FastAPI:
         user: models.User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ):
-        instruction = "passive" if payload.action == "enrollment" else secrets.choice(("blink", "turn_left", "turn_right", "smile"))
+        instruction = "blink"
         raw_token = secrets.token_urlsafe(32)
         now = _utcnow()
         db.query(models.LivenessChallenge).filter(
@@ -3135,7 +3244,7 @@ def create_app() -> FastAPI:
         distance: float | None = eval_res["distance"]
         failure: str | None = eval_res["failure"]
 
-        within_range = distance is not None and payload.accuracy is not None and (distance + payload.accuracy <= location.geofence_radius)
+        within_range = distance is not None and (distance <= location.geofence_radius)
         accuracy_ok = payload.accuracy is not None and payload.accuracy <= location.min_gps_accuracy
 
         reason_msg = None
@@ -3239,26 +3348,29 @@ def create_app() -> FastAPI:
                 user_id=user.id,
                 college_id=user.college_id,
                 face_embedding=encrypted_embedding,
-                enrollment_status=models.BiometricStatus.APPROVED,
+                enrollment_status=models.BiometricStatus.PENDING_APPROVAL,
                 enrolled_at=now,
-                approved_at=now,
+                approved_by=None,
+                approved_at=None,
             )
             db.add(template)
         else:
             template.face_embedding = encrypted_embedding
-            template.enrollment_status = models.BiometricStatus.APPROVED
+            template.enrollment_status = models.BiometricStatus.PENDING_APPROVAL
             template.enrolled_at = now
-            template.approved_at = now
+            template.approved_by = None
+            template.approved_at = None
             template.revoked_at = None
             template.revoked_by = None
             template.revoke_reason = None
-        user.face_enrolled = True
-        user.face_enrollment_status = models.BiometricStatus.APPROVED
+        db.flush()
+        user.face_enrolled = False
+        user.face_enrollment_status = models.BiometricStatus.PENDING_APPROVAL
         db.add(
             models.BiometricEnrollment(
                 user_id=user.id,
                 college_id=user.college_id,
-                status=models.BiometricStatus.APPROVED,
+                status=models.BiometricStatus.PENDING_APPROVAL,
                 consented_at=now,
             )
         )
@@ -3277,9 +3389,16 @@ def create_app() -> FastAPI:
                 user_id=user.id,
                 college_id=user.college_id,
                 title="Biometric enrollment submitted",
-                message="Your face enrollment is pending administrator approval.",
+                message="Your face enrollment has been submitted and is pending administrator approval before you can punch attendance.",
                 type="info",
             )
+        )
+        _notify_college_reviewers(
+            db,
+            user,
+            title="Face biometric approval needed",
+            message=f"{user.full_name} ({user.employee_id}) submitted face biometric enrollment for verification.",
+            action_url="/admin/face-registration",
         )
         db.add(
             models.BiometricVerificationLog(
@@ -3293,7 +3412,7 @@ def create_app() -> FastAPI:
             )
         )
         db.commit()
-        return {"status": models.BiometricStatus.APPROVED.value}
+        return {"status": models.BiometricStatus.PENDING_APPROVAL.value}
 
     @app.delete("/biometrics/enrollment", status_code=status.HTTP_204_NO_CONTENT)
     def withdraw_biometric_consent(
@@ -3895,15 +4014,15 @@ def create_app() -> FastAPI:
         template.revoked_by = None
         template.revoke_reason = None
 
-        latest_enrollment = db.query(models.BiometricEnrollment).filter(
+        pending_enrollments = db.query(models.BiometricEnrollment).filter(
             models.BiometricEnrollment.user_id == faculty.id,
             models.BiometricEnrollment.status == models.BiometricStatus.PENDING_APPROVAL,
-        ).order_by(models.BiometricEnrollment.created_at.desc()).first()
-        if latest_enrollment:
-            latest_enrollment.status = models.BiometricStatus.APPROVED
-            latest_enrollment.reviewed_by = admin.id
-            latest_enrollment.reviewed_at = now
-            latest_enrollment.review_reason = None
+        ).all()
+        for pe in pending_enrollments:
+            pe.status = models.BiometricStatus.APPROVED
+            pe.reviewed_by = admin.id
+            pe.reviewed_at = now
+            pe.review_reason = None
 
         faculty.face_enrolled = True
         faculty.face_enrollment_status = models.BiometricStatus.APPROVED
@@ -3956,14 +4075,25 @@ def create_app() -> FastAPI:
             template.enrollment_status = models.BiometricStatus.REJECTED
             template.revoke_reason = reason
 
-        latest_enrollment = db.query(models.BiometricEnrollment).filter(
+        pending_enrollments = db.query(models.BiometricEnrollment).filter(
             models.BiometricEnrollment.user_id == faculty.id,
-        ).order_by(models.BiometricEnrollment.created_at.desc()).first()
-        if latest_enrollment:
-            latest_enrollment.status = models.BiometricStatus.REJECTED
-            latest_enrollment.reviewed_by = admin.id
-            latest_enrollment.reviewed_at = now
-            latest_enrollment.review_reason = reason
+            models.BiometricEnrollment.status == models.BiometricStatus.PENDING_APPROVAL,
+        ).all()
+        if pending_enrollments:
+            for pe in pending_enrollments:
+                pe.status = models.BiometricStatus.REJECTED
+                pe.reviewed_by = admin.id
+                pe.reviewed_at = now
+                pe.review_reason = reason
+        else:
+            latest_enrollment = db.query(models.BiometricEnrollment).filter(
+                models.BiometricEnrollment.user_id == faculty.id,
+            ).order_by(models.BiometricEnrollment.created_at.desc()).first()
+            if latest_enrollment:
+                latest_enrollment.status = models.BiometricStatus.REJECTED
+                latest_enrollment.reviewed_by = admin.id
+                latest_enrollment.reviewed_at = now
+                latest_enrollment.review_reason = reason
 
         faculty.face_enrolled = False
         faculty.face_enrollment_status = models.BiometricStatus.REJECTED
@@ -4021,6 +4151,16 @@ def create_app() -> FastAPI:
 
         faculty.face_enrolled = False
         faculty.face_enrollment_status = models.BiometricStatus.RE_ENROLLMENT_REQUIRED
+
+        stale_pending = db.query(models.BiometricEnrollment).filter(
+            models.BiometricEnrollment.user_id == faculty.id,
+            models.BiometricEnrollment.status == models.BiometricStatus.PENDING_APPROVAL,
+        ).all()
+        for pe in stale_pending:
+            pe.status = models.BiometricStatus.RE_ENROLLMENT_REQUIRED
+            pe.reviewed_by = admin.id
+            pe.reviewed_at = now
+            pe.review_reason = reason
 
         db.add(
             models.AuditLog(
@@ -4747,14 +4887,8 @@ def create_app() -> FastAPI:
         ).first()
         bio_status = bio.enrollment_status.value if (bio and hasattr(bio.enrollment_status, "value")) else ("approved" if user.face_enrolled else "not_enrolled")
 
-        # 2. Hourly Rate & Payment Configuration
-        rate = db.query(models.FacultyPaymentRate).filter(
-            models.FacultyPaymentRate.college_id == user.college_id,
-            or_(models.FacultyPaymentRate.faculty_id == user.id, models.FacultyPaymentRate.faculty_id.is_(None))
-        ).order_by(models.FacultyPaymentRate.faculty_id.desc()).first()
-
-        rate_per_lecture = rate.rate_per_lecture if rate else 1500.0
-        rate_per_hour = rate.rate_per_hour if rate else 1000.0
+        # 2. Hourly Rate & Payment Configuration (Qualification/Experience tier or custom override)
+        rate_per_lecture, rate_per_hour = _resolve_faculty_rates(db, user.college_id, user)
 
         # 3. Today's Lectures (Weekly + Additional)
         weekly = db.query(models.WeeklyLecture).filter(
@@ -5401,14 +5535,8 @@ def create_app() -> FastAPI:
         next_month = start_date.replace(day=28) + timedelta(days=4)
         end_date = next_month - timedelta(days=next_month.day)
 
-        # 1. Fetch Visiting Faculty Payment Rates from DB
-        rate = db.query(models.FacultyPaymentRate).filter(
-            models.FacultyPaymentRate.college_id == user.college_id,
-            or_(models.FacultyPaymentRate.faculty_id == user.id, models.FacultyPaymentRate.faculty_id.is_(None))
-        ).order_by(models.FacultyPaymentRate.faculty_id.desc()).first()
-
-        rate_per_lecture = rate.rate_per_lecture if rate else 1500.0
-        rate_per_hour = rate.rate_per_hour if rate else 1000.0
+        # 1. Fetch Visiting Faculty Payment Rates (Qualification/Experience tier or custom override)
+        rate_per_lecture, rate_per_hour = _resolve_faculty_rates(db, user.college_id, user)
 
         # 2. Generate comprehensive calendar & lecture occurrences for this month
         calendar = _lecture_calendar_payload(db, user, start_date, end_date, now)
@@ -7267,7 +7395,7 @@ def create_app() -> FastAPI:
         status_filter: str = "all",
         academic_year_id: int | None = None,
         search: str | None = None,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         query = db.query(models.WeeklyLecture).filter(
@@ -7353,7 +7481,7 @@ def create_app() -> FastAPI:
     def get_timetable_matrix(
         department_id: int | None = None,
         academic_year_id: int | None = None,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         query = db.query(models.WeeklyLecture).filter(
@@ -7391,7 +7519,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/timetable/check-conflict")
     def check_timetable_conflict(
         payload: WeeklyLectureConflictCheck,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         # 1. Check faculty conflict
@@ -7462,7 +7590,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/timetable", status_code=status.HTTP_201_CREATED)
     def create_timetable_entry(
         payload: WeeklyLectureCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         teacher = db.query(models.User).filter(
@@ -7606,7 +7734,7 @@ def create_app() -> FastAPI:
     def update_timetable_entry(
         lecture_id: int,
         payload: WeeklyLectureUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         lecture = db.query(models.WeeklyLecture).filter(
@@ -7730,7 +7858,7 @@ def create_app() -> FastAPI:
     def update_timetable_status(
         lecture_id: int,
         payload: WeeklyLectureStatusUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         lecture = db.query(models.WeeklyLecture).filter(
@@ -7755,7 +7883,7 @@ def create_app() -> FastAPI:
     def assign_timetable_substitute(
         lecture_id: int,
         payload: WeeklyLectureSubstituteUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         lecture = db.query(models.WeeklyLecture).filter(
@@ -7804,7 +7932,7 @@ def create_app() -> FastAPI:
     @app.delete("/admin/timetable/{lecture_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_timetable_entry(
         lecture_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         lecture = db.query(models.WeeklyLecture).filter(
@@ -7908,7 +8036,7 @@ def create_app() -> FastAPI:
 
     @app.get("/admin/additional-lectures")
     def list_additional_lecture_requests(
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         query = db.query(models.AdditionalLectureRequest).join(
@@ -7925,7 +8053,7 @@ def create_app() -> FastAPI:
     def review_additional_lecture_request(
         request_id: int,
         payload: AdditionalLectureReview,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         request = (
@@ -7997,7 +8125,7 @@ def create_app() -> FastAPI:
         status_filter: str = "all",
         verification_filter: str = "all",
         search: str | None = None,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         today = _attendance_now().date()
@@ -8156,7 +8284,7 @@ def create_app() -> FastAPI:
     @app.get("/admin/attendance/{record_id}/details")
     def get_attendance_record_details(
         record_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         record = db.query(models.AttendanceRecord).filter(
@@ -8250,7 +8378,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/attendance/manual-override")
     def manual_attendance_override(
         payload: AttendanceManualOverride,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         faculty = db.query(models.User).filter(
@@ -8348,7 +8476,7 @@ def create_app() -> FastAPI:
         end_date: date | None = None,
         department_id: int | None = None,
         status_filter: str = "all",
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         import csv
@@ -8428,7 +8556,7 @@ def create_app() -> FastAPI:
         start_date: date | None = None,
         end_date: date | None = None,
         search: str | None = None,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         query = (
@@ -8491,7 +8619,7 @@ def create_app() -> FastAPI:
     def review_attendance_correction(
         correction_id: int,
         payload: AttendanceCorrectionReview,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
         corr = db.query(models.AttendanceCorrection).filter(
@@ -8666,6 +8794,15 @@ def create_app() -> FastAPI:
             status="pending",
         )
         db.add(corr)
+        db.flush()
+        if target_user.id == user.id:
+            _notify_college_reviewers(
+                db,
+                target_user,
+                title="Attendance correction approval needed",
+                message=f"{target_user.full_name} requested an attendance correction for {payload.target_date.isoformat()}.",
+                action_url="/admin/attendance-corrections",
+            )
         db.commit()
         db.refresh(corr)
 
@@ -8842,6 +8979,14 @@ def create_app() -> FastAPI:
             admin_remarks="Assigned directly by administrator.",
         )
         db.add(avail)
+        db.flush()
+        _notify_college_reviewers(
+            db,
+            user,
+            title="Availability window approval needed",
+            message=f"{user.full_name} submitted a weekly availability/blackout request.",
+            action_url="/admin/availability",
+        )
         db.commit()
         db.refresh(avail)
 
@@ -8934,6 +9079,18 @@ def create_app() -> FastAPI:
         avail.reviewed_at = datetime.utcnow()
         avail.admin_remarks = payload.admin_remarks.strip() if payload.admin_remarks else None
 
+        if avail.faculty_id:
+            day_label = WEEKDAY_NAMES[avail.day_of_week] if 0 <= avail.day_of_week < len(WEEKDAY_NAMES) else "Selected Day"
+            db.add(
+                models.Notification(
+                    user_id=avail.faculty_id,
+                    college_id=admin.college_id,
+                    title=f"Availability request {new_status}",
+                    message=f"Your {day_label} availability window was {new_status}." + (f" Remarks: {avail.admin_remarks}" if avail.admin_remarks else ""),
+                    type="success" if new_status == "approved" else "warning",
+                )
+            )
+
         db.commit()
         db.refresh(avail)
         return _faculty_availability_payload(avail)
@@ -8995,6 +9152,14 @@ def create_app() -> FastAPI:
             status="pending",
         )
         db.add(avail)
+        db.flush()
+        _notify_college_reviewers(
+            db,
+            user,
+            title="Availability window approval needed",
+            message=f"{user.full_name} submitted a weekly availability/blackout request.",
+            action_url="/admin/availability",
+        )
         db.commit()
         db.refresh(avail)
         return _faculty_availability_payload(avail)
@@ -9109,10 +9274,25 @@ def create_app() -> FastAPI:
 
         offset = max(0, (page - 1) * limit)
         items = query.offset(offset).limit(limit).all()
+        custom_rates = (
+            db.query(models.FacultyPaymentRate)
+            .filter(
+                models.FacultyPaymentRate.college_id == admin.college_id,
+                models.FacultyPaymentRate.faculty_id.isnot(None),
+            )
+            .all()
+        )
+        custom_rate_map = {r.faculty_id: r for r in custom_rates}
 
         results = []
         for faculty in items:
             dept_name = faculty.department.name if faculty.department else None
+            lec_rate, _ = _resolve_faculty_rates(
+                db,
+                admin.college_id,
+                faculty,
+                custom_rate_map.get(faculty.id),
+            )
             results.append({
                 "id": faculty.id,
                 "employee_id": faculty.employee_id,
@@ -9126,6 +9306,7 @@ def create_app() -> FastAPI:
                 "qualification": faculty.qualification,
                 "specialization": faculty.specialization,
                 "experience_years": faculty.experience_years,
+                "rate_per_lecture": lec_rate,
                 "date_of_joining": str(faculty.date_of_joining) if faculty.date_of_joining else None,
                 "is_active": faculty.is_active,
                 "account_status": faculty.account_status or ("active" if faculty.is_active else "inactive"),
@@ -9224,6 +9405,7 @@ def create_app() -> FastAPI:
             "phone": new_faculty.phone,
             "department_id": new_faculty.department_id,
             "account_status": new_faculty.account_status,
+            "rate_per_lecture": _qualification_based_rate(new_faculty.qualification, new_faculty.experience_years),
             "generated_password": default_pw if not payload.password else None,
             "message": "Faculty registered successfully.",
         }
@@ -9384,16 +9566,14 @@ def create_app() -> FastAPI:
             models.LectureAttendanceRecord.punch_out_time.isnot(None),
         ).count()
         total_minutes = sum(r.net_working_minutes for r in att_records if r.net_working_minutes)
-        rate = db.query(models.FacultyPaymentRate).filter(
-            models.FacultyPaymentRate.faculty_id == faculty.id
-        ).first()
-        rate_per_hour = rate.rate_per_hour if rate else 1000.0
+        rate_per_lecture, rate_per_hour = _resolve_faculty_rates(db, admin.college_id, faculty)
         workload_summary = {
             "assigned_lectures_per_week": total_assigned,
             "total_completed_lectures": completed_lectures,
             "total_teaching_hours": round(total_minutes / 60, 1),
+            "rate_per_lecture": rate_per_lecture,
             "payment_rate_per_hour": rate_per_hour,
-            "estimated_earnings": round((total_minutes / 60) * rate_per_hour, 2),
+            "estimated_earnings": round(completed_lectures * rate_per_lecture, 2),
         }
 
         # 10. Account Activity
@@ -9470,7 +9650,11 @@ def create_app() -> FastAPI:
             )
         )
         db.commit()
-        return {"status": "success", "message": "Faculty profile updated successfully."}
+        return {
+            "status": "success",
+            "message": "Faculty profile updated successfully.",
+            "rate_per_lecture": _qualification_based_rate(faculty.qualification, faculty.experience_years),
+        }
 
     @app.post("/admin/faculty/{faculty_id}/activate")
     def activate_faculty(
@@ -10909,8 +11093,7 @@ def create_app() -> FastAPI:
                 )
                 .first()
             )
-            rate_lec = spec_rate.rate_per_lecture if spec_rate and spec_rate.rate_per_lecture > 0 else base_lecture_rate
-            rate_hr = spec_rate.rate_per_hour if spec_rate and spec_rate.rate_per_hour > 0 else base_hour_rate
+            rate_lec, rate_hr = _resolve_faculty_rates(db, admin.college_id, fac, spec_rate)
 
             lec_recs = (
                 db.query(models.LectureAttendanceRecord)
@@ -10984,6 +11167,8 @@ def create_app() -> FastAPI:
                 "employee_id": fac.employee_id,
                 "email": fac.email,
                 "department_name": dept_name,
+                "qualification": fac.qualification,
+                "experience_years": fac.experience_years,
                 "completed_lectures": completed_count,
                 "total_hours_delivered": round(total_duration_hours, 1),
                 "punctuality_rate": punctuality_pct,
@@ -11212,8 +11397,7 @@ def create_app() -> FastAPI:
         for fac in faculty_list:
             cal = _lecture_calendar_payload(db, fac, dt_start, dt_end, now_dt)
             fac_rate = fac_rate_map.get(fac.id)
-            lec_rate = fac_rate.rate_per_lecture if fac_rate else base_lecture_rate
-            hr_rate = fac_rate.rate_per_hour if fac_rate else base_hour_rate
+            lec_rate, hr_rate = _resolve_faculty_rates(db, admin.college_id, fac, fac_rate)
 
             fac_tot_sess = 0
             fac_ver_sess = 0
@@ -11555,7 +11739,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/departments", status_code=status.HTTP_201_CREATED)
     def create_academic_department(
         payload: DepartmentCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         code = payload.code.strip().upper() if payload.code else None
@@ -11584,7 +11768,7 @@ def create_app() -> FastAPI:
     def update_academic_department(
         dept_id: int,
         payload: DepartmentUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         dept = db.query(models.Department).filter(
@@ -11627,7 +11811,7 @@ def create_app() -> FastAPI:
     @app.patch("/admin/academic/departments/{dept_id}/status")
     def toggle_department_status(
         dept_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         dept = db.query(models.Department).filter(
@@ -11679,7 +11863,7 @@ def create_app() -> FastAPI:
     def assign_faculty_to_department(
         dept_id: int,
         payload: DepartmentAssignFaculty,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         dept = db.query(models.Department).filter(
@@ -11702,7 +11886,7 @@ def create_app() -> FastAPI:
     def unassign_faculty_from_department(
         dept_id: int,
         faculty_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         user = db.query(models.User).filter(
@@ -11773,7 +11957,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/courses", status_code=status.HTTP_201_CREATED)
     def create_academic_course(
         payload: CourseCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         code = payload.code.strip().upper()
@@ -11803,7 +11987,7 @@ def create_app() -> FastAPI:
     def update_academic_course(
         course_id: int,
         payload: CourseUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         course = db.query(models.Course).filter(
@@ -11844,7 +12028,7 @@ def create_app() -> FastAPI:
     @app.patch("/admin/academic/courses/{course_id}/status")
     def toggle_course_status(
         course_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         course = db.query(models.Course).filter(
@@ -11861,7 +12045,7 @@ def create_app() -> FastAPI:
     @app.delete("/admin/academic/courses/{course_id}")
     def delete_academic_course(
         course_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         course = db.query(models.Course).filter(
@@ -11966,7 +12150,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/subjects", status_code=status.HTTP_201_CREATED)
     def create_academic_subject(
         payload: SubjectCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         code = payload.code.strip().upper()
@@ -11997,7 +12181,7 @@ def create_app() -> FastAPI:
     def update_academic_subject(
         subject_id: int,
         payload: SubjectUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         sub = db.query(models.Subject).filter(
@@ -12040,7 +12224,7 @@ def create_app() -> FastAPI:
     @app.patch("/admin/academic/subjects/{subject_id}/status")
     def toggle_subject_status(
         subject_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         sub = db.query(models.Subject).filter(
@@ -12057,7 +12241,7 @@ def create_app() -> FastAPI:
     @app.delete("/admin/academic/subjects/{subject_id}")
     def delete_academic_subject(
         subject_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         sub = db.query(models.Subject).filter(
@@ -12076,7 +12260,7 @@ def create_app() -> FastAPI:
     def assign_faculty_to_subject(
         subject_id: int,
         payload: SubjectAssignFaculty,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         sub = db.query(models.Subject).filter(
@@ -12107,7 +12291,7 @@ def create_app() -> FastAPI:
     def unassign_faculty_from_subject(
         subject_id: int,
         faculty_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         assignment = db.query(models.FacultySubjectAssignment).filter(
@@ -12150,7 +12334,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/academic-years", status_code=status.HTTP_201_CREATED)
     def create_academic_year(
         payload: AcademicYearCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         name = payload.name.strip()
@@ -12193,7 +12377,7 @@ def create_app() -> FastAPI:
     def update_academic_year(
         ay_id: int,
         payload: AcademicYearUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         ay = db.query(models.AcademicYear).filter(
@@ -12236,7 +12420,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/academic-years/{ay_id}/activate")
     def set_active_academic_year(
         ay_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         ay = db.query(models.AcademicYear).filter(
@@ -12258,7 +12442,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/academic-years/{ay_id}/archive")
     def archive_academic_year(
         ay_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         ay = db.query(models.AcademicYear).filter(
@@ -12332,7 +12516,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/classrooms", status_code=status.HTTP_201_CREATED)
     def create_academic_classroom(
         payload: ClassroomCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         room_num = payload.room_number.strip()
@@ -12361,7 +12545,7 @@ def create_app() -> FastAPI:
     def update_academic_classroom(
         room_id: int,
         payload: ClassroomUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         room = db.query(models.Classroom).filter(
@@ -12399,7 +12583,7 @@ def create_app() -> FastAPI:
     @app.patch("/admin/academic/classrooms/{room_id}/status")
     def toggle_classroom_status(
         room_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         room = db.query(models.Classroom).filter(
@@ -12415,7 +12599,7 @@ def create_app() -> FastAPI:
     @app.delete("/admin/academic/classrooms/{room_id}")
     def delete_academic_classroom(
         room_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         room = db.query(models.Classroom).filter(
@@ -12455,7 +12639,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/academic/holidays", status_code=status.HTTP_201_CREATED)
     def create_academic_holiday(
         payload: HolidayCreate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         try:
@@ -12486,7 +12670,7 @@ def create_app() -> FastAPI:
     def update_academic_holiday(
         holiday_id: int,
         payload: HolidayUpdate,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         h = db.query(models.Holiday).filter(
@@ -12509,7 +12693,7 @@ def create_app() -> FastAPI:
     @app.delete("/admin/academic/holidays/{holiday_id}")
     def delete_academic_holiday(
         holiday_id: int,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN)),
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
         h = db.query(models.Holiday).filter(
@@ -12568,7 +12752,7 @@ def create_app() -> FastAPI:
                 latitude=23.0225,
                 longitude=72.5714,
                 geofence_radius=100.0,
-                min_gps_accuracy=50.0,
+                min_gps_accuracy=300.0,
                 is_active=True,
             )
             db.add(loc)
@@ -12627,7 +12811,7 @@ def create_app() -> FastAPI:
                 "latitude": loc.latitude if loc else 23.0225,
                 "longitude": loc.longitude if loc else 72.5714,
                 "geofence_radius": loc.geofence_radius if loc else 100.0,
-                "min_gps_accuracy": loc.min_gps_accuracy if loc else 50.0,
+                "min_gps_accuracy": loc.min_gps_accuracy if loc else 300.0,
                 "is_active": loc.is_active if loc else True,
             },
             "policy": {
@@ -12828,6 +13012,17 @@ def create_app() -> FastAPI:
             account_status="active",
         )
         db.add(user)
+        db.flush()
+        db.add(
+            models.AdminUser(
+                user_id=user.id,
+                college_id=admin.college_id,
+                username=clean_username,
+                full_name=user.full_name,
+                password_hash=user.password_hash,
+                is_active=True,
+            )
+        )
         db.commit()
         db.refresh(user)
 
@@ -12877,6 +13072,25 @@ def create_app() -> FastAPI:
         if payload.password is not None and payload.password.strip():
             user.password_hash = hash_password(payload.password)
 
+        admin_cred = db.query(models.AdminUser).filter(models.AdminUser.user_id == user.id).first()
+        if admin_cred:
+            admin_cred.full_name = user.full_name
+            if payload.is_active is not None:
+                admin_cred.is_active = payload.is_active
+            if payload.password is not None and payload.password.strip():
+                admin_cred.password_hash = user.password_hash
+        elif user.username and user.password_hash and user.is_active:
+            db.add(
+                models.AdminUser(
+                    user_id=user.id,
+                    college_id=admin.college_id,
+                    username=user.username,
+                    full_name=user.full_name,
+                    password_hash=user.password_hash,
+                    is_active=user.is_active,
+                )
+            )
+
         db.commit()
 
         _log_audit_event(
@@ -12910,6 +13124,9 @@ def create_app() -> FastAPI:
 
         user.is_active = False
         user.account_status = "suspended"
+        db.query(models.AdminUser).filter(models.AdminUser.user_id == user.id).update(
+            {"is_active": False}, synchronize_session=False
+        )
         db.commit()
 
         _log_audit_event(

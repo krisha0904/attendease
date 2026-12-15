@@ -317,6 +317,12 @@ export function AcademicYearPage() {
               </div>
 
               <div className="admin-modal-body">
+                {feedback?.type === 'error' && (
+                  <div className="banner banner-error mb-3" style={{ fontSize: 12.5 }}>
+                    <AlertCircle size={15} />
+                    <span>{feedback.message}</span>
+                  </div>
+                )}
                 <div className="admin-form-group">
                   <label className="admin-form-label">Academic Year Title *</label>
                   <input

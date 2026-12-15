@@ -188,16 +188,21 @@ export function FacultyBiometricsPage({
     setEnrollBusy(true)
     setPageError('')
     try {
-      await api.post('/biometrics/enroll', {
+      const res = await api.post<{ status?: string }>('/biometrics/enroll', {
         challenge_token: enrollChallenge.challenge_token,
         frames,
         face_image_base64: frames[frames.length - 1],
         consent: true,
       })
-      setPageMessage('Biometric enrollment active & approved! Face verified against college database.')
+      const nextStatus = (res.data?.status || 'pending_approval') as User['face_enrollment_status']
+      setPageMessage(
+        nextStatus === 'approved'
+          ? 'Biometric enrollment active & approved!'
+          : 'Face enrollment submitted! It is pending administrator approval before you can punch attendance.'
+      )
       setEnrollOpen(false)
       setEnrollChallenge(null)
-      onUserUpdate({ ...user, face_enrollment_status: 'approved' })
+      onUserUpdate({ ...user, face_enrollment_status: nextStatus })
       onComplete?.()
       loadProfile()
     } catch (err) {

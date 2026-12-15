@@ -239,7 +239,8 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
   const handleSubstituteResponse = async (subId: number, status: 'accepted' | 'declined') => {
     setSubActionBusy(true)
     try {
-      await api.post(`/substitutes/${subId}/respond`, { status })
+      const action = status === 'accepted' ? 'accept' : 'decline'
+      await api.post(`/substitutes/${subId}/respond`, { action })
       setActionMsg(`Substitute request has been ${status}.`)
       loadDashboard()
       setTimeout(() => setActionMsg(null), 4000)
@@ -1075,7 +1076,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
         })()}
       </section>
 
-      {/* 3-Step Face -> Location -> Success Verification Modal */}
+      {/* 3-Step Location -> Face Punch & Validation -> Success Verification Modal */}
       {activePunch && (
         <PunchVerificationModal
           userFullName={f?.full_name || user.full_name}
