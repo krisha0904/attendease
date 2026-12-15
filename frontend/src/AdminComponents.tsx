@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Activity, ArrowDownToLine, BarChart3, Bell, BookOpen, Building2, Calendar, CalendarDays, CalendarPlus,
-  ChevronDown, ChevronRight, ClipboardCheck, Clock3, CreditCard,
-  FileEdit, FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
-  Palmtree, School, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
-  UserCheck, UserPlus, Users
+  Activity, BarChart3, Bell, Building2, Calendar, CalendarDays,
+  ChevronDown, ChevronRight, ClipboardCheck,
+  FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
+  Search, Settings, Users
 } from 'lucide-react'
 import { fetchJson } from './api'
 
@@ -12,6 +11,8 @@ export type NavItem = {
   key: string
   label: string
   icon: React.ComponentType<{ size?: number; className?: string }>
+  matchKeys?: string[]
+  keywords?: string[]
   badge?: string | number
   badgeType?: 'default' | 'warning' | 'success' | 'danger'
 }
@@ -25,68 +26,78 @@ export type NavGroup = {
 export const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     id: 'main_dashboard',
-    title: 'Dashboard',
+    title: 'Overview',
     items: [
       { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     ],
   },
   {
     id: 'faculty_management',
-    title: 'Faculty Management',
+    title: 'Faculty',
     items: [
-      { key: 'visiting_faculty', label: 'Visiting Faculty', icon: Users },
-      { key: 'face_registration', label: 'Face Registration', icon: Fingerprint },
-      { key: 'availability', label: 'Faculty Availability', icon: UserCheck },
+      {
+        key: 'visiting_faculty',
+        label: 'Visiting Faculty',
+        icon: Users,
+        matchKeys: ['availability'],
+        keywords: ['faculty', 'availability'],
+      },
+      { key: 'face_registration', label: 'Face Registration', icon: Fingerprint, keywords: ['biometrics', 'face'] },
     ],
   },
   {
     id: 'academic_management',
-    title: 'Academic Management',
+    title: 'Academics & Timetable',
     items: [
-      { key: 'departments', label: 'Department Management', icon: Building2 },
-      { key: 'courses_subjects', label: 'Course & Subject Management', icon: BookOpen },
-      { key: 'academic_years', label: 'Academic Year Management', icon: CalendarDays },
-      { key: 'timetable', label: 'Lecture & Timetable Management', icon: Clock3 },
-      { key: 'classrooms', label: 'Classroom Management', icon: School },
-      { key: 'holidays', label: 'Holiday Management', icon: Palmtree },
+      {
+        key: 'departments',
+        label: 'Departments & Subjects',
+        icon: Building2,
+        matchKeys: ['courses_subjects'],
+        keywords: ['department', 'course', 'subject'],
+      },
+      {
+        key: 'timetable',
+        label: 'Timetable & Calendar',
+        icon: CalendarDays,
+        matchKeys: ['classrooms', 'academic_years', 'holidays'],
+        keywords: ['lecture', 'timetable', 'classroom', 'academic year', 'holiday'],
+      },
     ],
   },
   {
     id: 'attendance_management',
-    title: 'Attendance Management',
+    title: 'Attendance & Alerts',
     items: [
-      { key: 'attendance', label: 'Attendance Records', icon: ClipboardCheck },
-      { key: 'attendance_corrections', label: 'Attendance Corrections', icon: FileEdit },
-      { key: 'additional_lectures', label: 'Additional Lectures', icon: CalendarPlus },
-      { key: 'attendance_audit', label: 'Attendance Audit', icon: Activity },
-      { key: 'substitute_faculty', label: 'Substitute Faculty', icon: UserPlus },
+      {
+        key: 'attendance',
+        label: 'Attendance & Requests',
+        icon: ClipboardCheck,
+        matchKeys: ['attendance_corrections', 'additional_lectures', 'substitute_faculty'],
+        keywords: ['attendance', 'correction', 'additional lecture', 'substitute'],
+      },
+      { key: 'notifications', label: 'Announcements', icon: Megaphone, keywords: ['notification', 'announcement'] },
     ],
   },
   {
-    id: 'communication',
-    title: 'Communication',
+    id: 'reports_settings',
+    title: 'Reports & Settings',
     items: [
-      { key: 'notifications', label: 'Notifications & Announcements', icon: Megaphone },
-    ],
-  },
-  {
-    id: 'reports_finance',
-    title: 'Reports & Finance',
-    items: [
-      { key: 'timesheet', label: 'Faculty Timesheet', icon: FileSpreadsheet },
-      { key: 'attendance_reports', label: 'Attendance Reports', icon: BarChart3 },
-      { key: 'workload_payment', label: 'Workload & Payment Summary', icon: CreditCard },
-      { key: 'export_reports', label: 'Export Reports', icon: ArrowDownToLine },
-    ],
-  },
-  {
-    id: 'settings_security',
-    title: 'Settings & Security',
-    items: [
-      { key: 'institution_settings', label: 'Institution Settings', icon: Settings },
-      { key: 'roles_permissions', label: 'Admin Roles & Permissions', icon: ShieldCheck },
-      { key: 'audit_logs', label: 'Audit Logs', icon: ScrollText },
-      { key: 'login_monitoring', label: 'Login & Activity Monitoring', icon: ShieldAlert },
+      { key: 'timesheet', label: 'Faculty Timesheet', icon: FileSpreadsheet, keywords: ['timesheet'] },
+      {
+        key: 'reports',
+        label: 'Reports & Payroll',
+        icon: BarChart3,
+        matchKeys: ['attendance_audit', 'attendance_reports', 'attendance_report', 'workload_payment', 'export_reports', 'import_export'],
+        keywords: ['audit', 'report', 'workload', 'payment', 'honorarium', 'export', 'import'],
+      },
+      {
+        key: 'institution_settings',
+        label: 'Settings & Security',
+        icon: Settings,
+        matchKeys: ['backup_restore', 'roles_permissions', 'audit_logs', 'login_monitoring'],
+        keywords: ['institution', 'backup', 'restore', 'roles', 'permissions', 'audit logs', 'login'],
+      },
     ],
   },
 ]
@@ -118,9 +129,7 @@ export function AdminSidebar({
     faculty_management: true,
     academic_management: true,
     attendance_management: true,
-    communication: true,
-    reports_finance: true,
-    settings_security: true,
+    reports_settings: true,
   })
 
   const toggleGroup = (groupId: string) => {
@@ -162,7 +171,9 @@ export function AdminSidebar({
         <nav className="admin-nav-container">
           {ADMIN_NAV_GROUPS.map((group) => {
             const isOpen = openGroups[group.id] !== false
-            const isGroupActive = group.items.some((item) => item.key === currentPage)
+            const isGroupActive = group.items.some(
+              (item) => item.key === currentPage || Boolean(item.matchKeys?.includes(currentPage))
+            )
 
             return (
               <div key={group.id} className={`admin-nav-group ${isGroupActive ? 'has-active-child' : ''}`}>
@@ -186,7 +197,8 @@ export function AdminSidebar({
                   <div className="admin-group-items">
                     {group.items.map((item) => {
                       const Icon = item.icon
-                      const isActive = currentPage === item.key
+                      const isActive =
+                        currentPage === item.key || Boolean(item.matchKeys?.includes(currentPage))
 
                       return (
                         <button
@@ -296,7 +308,8 @@ export function AdminTopBar({
     ? allNavItems.filter(
         (item) =>
           item.label.toLowerCase().includes(quickQuery.trim().toLowerCase()) ||
-          item.groupTitle.toLowerCase().includes(quickQuery.trim().toLowerCase())
+          item.groupTitle.toLowerCase().includes(quickQuery.trim().toLowerCase()) ||
+          Boolean(item.keywords?.some((kw) => kw.includes(quickQuery.trim().toLowerCase())))
       )
     : []
 

@@ -9,7 +9,7 @@ import { useClock, useReloadable } from './hooks'
 import { AdminSidebar, AdminTopBar, ADMIN_NAV_GROUPS } from './AdminComponents'
 import { AdminViewDispatcher } from './AdminViewDispatcher'
 import { FacultyDashboardPage } from './FacultyDashboardPage'
-import { FacultyAttendanceTrackerPage } from './FacultyAttendanceTrackerPage'
+import { DailyAttendanceModule } from './DailyAttendanceModule'
 import { FacultyBiometricsPage } from './FacultyBiometricsPage'
 import { TimesheetPage } from './TimesheetPage'
 import { PunchVerificationModal, type PunchActionType, type PunchSuccessResult } from './PunchVerificationModal'
@@ -165,10 +165,9 @@ type NavItem = { key: string; label: string; icon: typeof LayoutDashboard }
 const staffNavigation: NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { key: 'timetable', label: 'My Timetable', icon: CalendarDays },
-  { key: 'attendance_tracker', label: 'Attendance Tracker', icon: Clock3 },
+  { key: 'attendance', label: 'Attendance', icon: Clock3 },
   { key: 'timesheet', label: 'Timesheet', icon: FileSpreadsheet },
   { key: 'additional_lectures', label: 'Additional Lecture', icon: CalendarPlus },
-  { key: 'enrollment', label: 'Face Verification', icon: Fingerprint },
   { key: 'directory', label: 'Directory', icon: Users },
   { key: 'notifications', label: 'Notifications', icon: Bell },
   { key: 'profile', label: 'My Profile', icon: UserRound },
@@ -3168,6 +3167,10 @@ function App() {
   const [checking, setChecking] = useState(() => Boolean(getAccessToken()))
   const [mobileMenu, setMobileMenu] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const liveClockIso = useClock()
+  const formattedTopClock = liveClockIso
+    ? new Date(liveClockIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : 'IST Live'
 
   useEffect(() => {
     localStorage.removeItem('attendease_current_page')
@@ -3266,9 +3269,11 @@ function App() {
   if (isManager(user.role)) {
     const adminPage = page === 'Dasboard ' || page === 'enrollment' ? 'dashboard' : page
     let activeLabel = 'Dashboard'
-    let activeCategory = 'Main Dashboard'
+    let activeCategory = 'Overview'
     for (const group of ADMIN_NAV_GROUPS) {
-      const match = group.items.find((item) => item.key === adminPage)
+      const match = group.items.find(
+        (item) => item.key === adminPage || Boolean(item.matchKeys?.includes(adminPage))
+      )
       if (match) {
         activeLabel = match.label
         activeCategory = group.title
@@ -3330,33 +3335,65 @@ function App() {
   return (
     <div className={`app-shell ${isManager(user.role) ? 'admin-portal-shell' : 'user-portal-shell'}`}>
       <aside className={`sidebar ${mobileMenu ? 'sidebar-open' : ''}`}>
-        <div className="brand"><span className="brand-mark"><Activity size={20} /></span> AttendEase</div>
-        <div className="sidebar-label">{requestedPortal === 'admin' ? 'ADMIN PORTAL' : 'USER PORTAL'}</div>
-        <nav>{navigation.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'nav-active' : ''}`} onClick={() => selectPage(key)}><Icon size={18} /><span>{label}</span>{page === key && <span className="nav-indicator" />}</button>)}</nav>
+        <div className="brand">
+          <span className="brand-mark"><Activity size={19} /></span>
+          <div className="user-brand-meta">
+            <strong>AttendEase</strong>
+            <span>{requestedPortal === 'admin' ? 'ADMIN PORTAL' : 'FACULTY PORTAL'}</span>
+          </div>
+        </div>
+        <div className="user-institution-card">
+          <div className="college-mark"><Building2 size={16} /></div>
+          <div>
+            <strong>{user.college_name || 'Department of Computer Science'}</strong>
+            <span>Attendance &amp; Faculty Node</span>
+          </div>
+        </div>
+        <div className="sidebar-label">NAVIGATION</div>
+        <nav>{navigation.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${page === key ? 'nav-active' : ''}`} onClick={() => selectPage(key)}><Icon size={17} /><span>{label}</span>{page === key && <span className="nav-indicator" />}</button>)}</nav>
         <div className="sidebar-spacer" />
-        <div className="sidebar-footer"><div className="college-mark"><Building2 size={17} /></div><div><strong>College workspace</strong><span>{user.role.replaceAll('_', ' ')}</span></div></div>
-        <button className="sidebar-logout" onClick={() => void signOut()}><LogOut size={17} /><span>Log out</span></button>
+        <div className="sidebar-footer">
+          <div className="college-mark"><ShieldCheck size={16} /></div>
+          <div>
+            <strong>{user.full_name}</strong>
+            <span>{user.designation || user.role.replaceAll('_', ' ')}</span>
+          </div>
+        </div>
+        <button className="sidebar-logout" onClick={() => void signOut()}><LogOut size={16} /><span>Log out</span></button>
       </aside>
       {mobileMenu && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileMenu(false)} />}
       <main className="main-area">
         <header className="topbar">
-          <button className="icon-button mobile-menu-button" onClick={() => setMobileMenu(true)} aria-label="Open navigation">
-            <Menu size={20} />
-          </button>
-          <div className="breadcrumbs">
-            <span>AttendEase</span>
-            <ChevronRight size={14} />
-            <strong>{navigation.find((item) => item.key === page)?.label || (page === 'Dasboard ' || page === 'dashboard' ? 'Dashboard' : page)}</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button className="icon-button mobile-menu-button" onClick={() => setMobileMenu(true)} aria-label="Open navigation">
+              <Menu size={20} />
+            </button>
+            <div className="breadcrumbs">
+              <span>{user.college_name || 'Department of Computer Science'}</span>
+              <ChevronRight size={14} />
+              <strong>{navigation.find((item) => item.key === page)?.label || (page === 'Dasboard ' || page === 'dashboard' ? 'Dashboard' : page)}</strong>
+            </div>
           </div>
           <div className="topbar-user">
+            <div className="user-topbar-clock" title="Current system time">
+              <Clock3 size={13} />
+              <span>{formattedTopClock}</span>
+            </div>
             <button className="icon-button" title="Notifications" onClick={() => selectPage('notifications')}>
               <Bell size={18} />
             </button>
-            <div className="topbar-avatar">{user.full_name.slice(0, 1)}</div>
-            <div className="topbar-user-copy">
-              <strong>{user.full_name}</strong>
-              <span>{user.employee_id}</span>
-            </div>
+            <button
+              type="button"
+              className="user-topbar-pill"
+              onClick={() => selectPage('profile')}
+              title="Open My Profile"
+            >
+              <div className="topbar-avatar">{user.full_name.slice(0, 1).toUpperCase()}</div>
+              <div className="topbar-user-copy" style={{ textAlign: 'left' }}>
+                <strong>{user.full_name}</strong>
+                <span>{user.employee_id}</span>
+              </div>
+            </button>
             <button className="icon-button" title="Sign out" onClick={() => void signOut()}>
               <LogOut size={17} />
             </button>
@@ -3366,7 +3403,7 @@ function App() {
         {pageMessage && <div className="notice notice-success"><Check size={17} />{pageMessage}</div>}
         {(page === 'Dasboard ' || page === 'dashboard') && <FacultyDashboardPage user={user} navigate={selectPage} />}
         {page === 'timetable' && <TimetablePage user={user} navigate={selectPage} />}
-        {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance' || page === 'attendance_history') && <FacultyAttendanceTrackerPage user={user} />}
+        {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance' || page === 'attendance_history') && <DailyAttendanceModule mode="user" user={user} />}
         {page === 'timesheet' && <TimesheetPage />}
         {(page === 'reports' || page === 'attendance_reports') && <ReportsPage user={user} />}
         {page === 'leave' && <LeavePage user={user} />}

@@ -5,18 +5,15 @@ import {
   CheckCircle2,
   Clock,
   Compass,
-  Database,
   Fingerprint,
   RefreshCw,
   Save,
   ShieldCheck,
 } from 'lucide-react'
 import { AdminPageScaffold } from './AdminComponents'
-import { BackupRestorePage } from './BackupRestorePage'
 import { api, errorMessage } from './api'
 
-export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTab?: 'settings' | 'backup' }) {
-  const [activeTab, setActiveTab] = useState<'settings' | 'backup'>(initialTab)
+export function InstitutionSettingsPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -135,16 +132,14 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
       eyebrow="CAMPUS PROFILE & POLICIES"
       description="Configure institutional branding, geofence radius coordinates, punch-in validation windows, and biometric matching thresholds."
       actions={
-        activeTab === 'settings' ? (
-          <div className="admin-actions-row">
-            <button className="button button-secondary" onClick={loadSettings} disabled={loading || saving}>
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Reload
-            </button>
-            <button className="button button-primary" onClick={handleSave} disabled={loading || saving}>
-              <Save size={15} /> {saving ? 'Saving Changes...' : 'Save Changes'}
-            </button>
-          </div>
-        ) : undefined
+        <div className="admin-actions-row">
+          <button className="button button-secondary" onClick={loadSettings} disabled={loading || saving}>
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Reload
+          </button>
+          <button className="button button-primary" onClick={handleSave} disabled={loading || saving}>
+            <Save size={15} /> {saving ? 'Saving Changes...' : 'Save Changes'}
+          </button>
+        </div>
       }
       stats={[
         { label: 'Campus Timezone', value: timezone, note: 'IANA Standard', icon: Clock },
@@ -153,28 +148,7 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
         { label: 'GPS Precision Gate', value: `±${minGpsAccuracy}m Accuracy`, note: 'Mobile Sensor Baseline', icon: Compass },
       ]}
     >
-      <div className="admin-actions-row mb-4">
-        <button
-          type="button"
-          className={`button ${activeTab === 'settings' ? 'button-primary' : 'button-secondary'}`}
-          onClick={() => setActiveTab('settings')}
-        >
-          <Building2 size={15} /> Institution &amp; Policies
-        </button>
-        <button
-          type="button"
-          className={`button ${activeTab === 'backup' ? 'button-primary' : 'button-secondary'}`}
-          onClick={() => setActiveTab('backup')}
-        >
-          <Database size={15} /> Backup &amp; Restore
-        </button>
-      </div>
-
-      {activeTab === 'backup' ? (
-        <BackupRestorePage embedded />
-      ) : (
-        <>
-          {error && (
+      {error && (
         <div className="banner banner-error mb-4">
           <AlertCircle size={18} />
           <div>{error}</div>
@@ -446,8 +420,6 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
           </button>
         </div>
       </form>
-        </>
-      )}
     </AdminPageScaffold>
   )
 }

@@ -15,7 +15,6 @@ import {
   LayoutList,
   MapPin,
   RefreshCw,
-  ShieldCheck,
   UserCheck,
   X,
 } from 'lucide-react'
@@ -310,7 +309,6 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
   tomorrowObj.setDate(tomorrowObj.getDate() + 1)
   const tomorrowDayName = tomorrowObj.toLocaleDateString('en-US', { weekday: 'long' })
   const tomorrowFormattedDate = tomorrowObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-  const nextLec = data?.next_lecture
   const todayLectures = data?.today_lectures || []
   const tomorrowLectures = data?.tomorrow_lectures || []
   const weeklySchedule = data?.weekly_schedule || []
@@ -466,21 +464,17 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
               })}
             </span>
           </div>
-          <h1 style={{ margin: '7px 0 4px', color: '#0f172a', font: '800 26px/1.2 Manrope, sans-serif' }}>
-            Welcome back, {f?.full_name || user.full_name || 'krisha patel'}! <span aria-hidden="true">👋</span>
+          <h1>
+            Welcome, {f?.full_name || user.full_name}
           </h1>
-          <p className="text-muted text-sm" style={{ margin: 0, color: '#637793', fontSize: '13px' }}>
-            {f?.designation || 'Visiting Faculty'} • Faculty ID: <strong style={{ color: '#1a2e4c' }}>{f?.employee_id || user.employee_id}</strong>
+          <p className="text-muted text-sm">
+            {f?.designation || 'Visiting Faculty'} · ID: <strong style={{ color: '#0f172a' }}>{f?.employee_id || user.employee_id}</strong>
           </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {/* Biometric Status Pill */}
-          {f?.face_enrolled && f?.biometric_status === 'approved' ? (
-            <div className="badge badge-approved" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheck size={14} /> Biometrics Approved
-            </div>
-          ) : (
+          {/* Show only if initial face registration is still pending */}
+          {!(f?.face_enrolled && f?.biometric_status === 'approved') && (
             <button
               type="button"
               className="badge badge-pending"
@@ -610,87 +604,6 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
           <small>Punched out successfully</small>
         </article>
       </div>
-
-      {/* Next Assigned Lecture Hero Banner (If Scheduled/Live Today) */}
-      {nextLec && (
-        <section className="panel user-next-assigned-panel" style={{ marginBottom: '16px' }}>
-          <div className="panel-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Clock3 size={18} style={{ color: '#2563eb' }} />
-              <h3 style={{ margin: 0 }}>Next Assigned Lecture</h3>
-            </div>
-            <span
-              className={`lecture-status ${nextLec.status === 'in_progress' ? 'lecture-status-live' : ''
-                }`}
-            >
-              {nextLec.status.replace('_', ' ').toUpperCase()}
-            </span>
-          </div>
-
-          <div style={{ padding: '6px 0 2px' }}>
-            <div className="next-lecture-time" style={{ color: '#1e3a8a', fontSize: '16px', fontWeight: 800 }}>
-              {nextLec.start_time} – {nextLec.end_time}
-            </div>
-            <h4 className="next-lecture-subject" style={{ fontSize: '15px', fontWeight: 700, margin: '4px 0 10px' }}>
-              {nextLec.subject}
-            </h4>
-            <div className="next-lecture-details" style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', fontSize: '12px', color: '#64748b' }}>
-              <span>
-                <BookOpen size={14} /> {nextLec.course_name || 'BCA'} {nextLec.semester ? `(Sem ${nextLec.semester})` : ''}
-              </span>
-              <span>
-                <MapPin size={14} /> Room {nextLec.room || 'TBD'}
-              </span>
-              {nextLec.is_substitute && (
-                <span className="badge badge-info" style={{ fontSize: '10px' }}>Substitute Assignment</span>
-              )}
-              <span style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: '4px', fontFamily: 'monospace' }}>
-                Punch Window: {nextLec.allowed_punch_in_window}
-              </span>
-            </div>
-
-            <div style={{ marginTop: '14px' }}>
-              {nextLec.can_punch_in ? (
-                <button
-                  type="button"
-                  className="button button-primary"
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '10px' }}
-                  onClick={() => initiateLecturePunch(nextLec, 'punch_in')}
-                >
-                  <Fingerprint size={16} /> Punch In Now (Face & GPS)
-                </button>
-              ) : nextLec.can_punch_out ? (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '10px', borderColor: '#f59e0b', color: '#b45309' }}
-                  onClick={() => initiateLecturePunch(nextLec, 'punch_out')}
-                >
-                  <Fingerprint size={16} /> Punch Out (Lecture Complete)
-                </button>
-              ) : nextLec.status === 'completed' ? (
-                <div className="banner banner-success text-xs" style={{ margin: 0, padding: '10px 14px' }}>
-                  <CheckCircle2 size={16} /> Lecture completed and attendance logged.
-                </div>
-              ) : nextLec.status === 'in_progress' ? (
-                <div style={{ fontSize: '12px', color: nextLec.punch_out_window_closed ? '#b91c1c' : '#64748b', background: nextLec.punch_out_window_closed ? '#fef2f2' : '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: `1px solid ${nextLec.punch_out_window_closed ? '#fecaca' : '#e2e8f0'}`, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Clock size={15} />
-                  <span>
-                    {nextLec.punch_out_window_closed
-                      ? 'Punch-out window has closed.'
-                      : 'Lecture is in progress.'}
-                  </span>
-                </div>
-              ) : (
-                <div style={{ fontSize: '12px', color: '#64748b', background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Clock size={15} />
-                  <span>Check-in opens {nextLec.allowed_punch_in_window}.</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* 3. Core Section: Assigned Timetable with Filters (Today, Tomorrow, Weekly Schedule) */}
       <section className="panel" style={{ marginBottom: '16px' }}>

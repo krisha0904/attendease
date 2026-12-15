@@ -2244,7 +2244,7 @@ def _auto_sync_missing_columns(target_engine):
 
             if "colleges" in existing_tables:
                 try:
-                    conn.execute(text("UPDATE colleges SET name = 'AttendEase College Campus', code = 'ATTENDEASE' WHERE LOWER(name) LIKE '%apex%'"))
+                    conn.execute(text("UPDATE colleges SET name = 'Department of Computer Science', code = 'DCS' WHERE LOWER(name) LIKE '%apex%' OR LOWER(name) LIKE '%attendease%'"))
                     conn.execute(text("UPDATE colleges SET email = 'info@attendease.edu', website = 'https://attendease.edu' WHERE LOWER(email) LIKE '%apex.edu%' OR LOWER(website) LIKE '%apex.edu%'"))
                     conn.commit()
                 except Exception as ex:
@@ -3614,7 +3614,7 @@ def create_app() -> FastAPI:
             "department_id": user.department_id,
             "department_name": dept.name if dept else "Unassigned",
             "college_id": user.college_id,
-            "college_name": college.name if college else "AttendEase Campus",
+            "college_name": college.name if college else "Department of Computer Science",
             "face_enrollment_status": user.face_enrollment_status.value if hasattr(user.face_enrollment_status, "value") else str(user.face_enrollment_status),
             "qualification": user.qualification,
             "specialization": user.specialization,
@@ -4759,6 +4759,385 @@ def create_app() -> FastAPI:
         db.refresh(record)
         return _attendance_payload(record)
 
+    def _build_daily_attendance_rows(
+        db: Session,
+        college_id: int,
+        employees: list[models.User],
+        start: date,
+        end: date,
+        status_filter: str = "all",
+        search: str | None = None,
+    ) -> list[dict]:
+        if not employees:
+            return []
+
+        emp_map = {emp.id: emp for emp in employees}
+        emp_ids = list(emp_map.keys())
+
+        college = db.query(models.College).filter(models.College.id == college_id).first()
+        tz_name = (college.timezone if college and college.timezone else None) or os.getenv("ATTENDANCE_TIMEZONE", "Asia/Kolkata")
+        tz_abbr = "IST" if tz_name == "Asia/Kolkata" else tz_name.split("/")[-1].replace("_", " ")
+
+        campus_loc = db.query(models.CollegeLocation).filter(
+            models.CollegeLocation.college_id == college_id,
+            models.CollegeLocation.is_active.is_(True),
+        ).first()
+        campus_name = (campus_loc.name if campus_loc and campus_loc.name else None) or (college.name if college else "Campus")
+        campus_address = (college.address if college and college.address else None) or "Verified Campus Geofence"
+
+        shifts = {
+            s.id: s
+            for s in db.query(models.WorkingShift)
+            .filter(models.WorkingShift.college_id == college_id)
+            .all()
+        }
+        default_shift = next((s for s in shifts.values() if s.is_active), None)
+
+        att_records = (
+            db.query(models.AttendanceRecord)
+            .filter(
+                models.AttendanceRecord.college_id == college_id,
+                models.AttendanceRecord.user_id.in_(emp_ids),
+                models.AttendanceRecord.date >= start,
+                models.AttendanceRecord.date <= end,
+            )
+            .all()
+        )
+        att_by_key = {(r.user_id, r.date): r for r in att_records}
+
+        lec_records = (
+            db.query(models.LectureAttendanceRecord)
+            .filter(
+                models.LectureAttendanceRecord.college_id == college_id,
+                models.LectureAttendanceRecord.user_id.in_(emp_ids),
+                models.LectureAttendanceRecord.lecture_date >= start,
+                models.LectureAttendanceRecord.lecture_date <= end,
+                models.LectureAttendanceRecord.punch_in_time.isnot(None),
+            )
+            .all()
+        )
+        lec_by_key: dict[tuple[int, date], list[models.LectureAttendanceRecord]] = {}
+        for lr in lec_records:
+            lec_by_key.setdefault((lr.user_id, lr.lecture_date), []).append(lr)
+
+        all_keys = sorted(set(att_by_key.keys()) | set(lec_by_key.keys()), key=lambda k: k[1], reverse=True)
+        rows: list[dict] = []
+
+        for uid, rec_date in all_keys:
+            emp = emp_map.get(uid)
+            if not emp:
+                continue
+            rec = att_by_key.get((uid, rec_date))
+            day_lecs = sorted(
+                lec_by_key.get((uid, rec_date), []),
+                key=lambda x: x.punch_in_time or datetime.min,
+            )
+
+            shift = shifts.get(rec.shift_id) if (rec and rec.shift_id) else None
+            if shift is None and emp.shift_id:
+                shift = shifts.get(emp.shift_id)
+            if shift is None:
+                shift = default_shift
+
+            break_quota = shift.max_break_minutes if shift and shift.max_break_minutes else 60
+            required_mins = shift.full_day_minutes if shift and shift.full_day_minutes else 480
+
+            lecture_names: list[str] = []
+            for lr in day_lecs:
+                if lr.weekly_lecture and lr.weekly_lecture.subject:
+                    lecture_names.append(lr.weekly_lecture.subject)
+                elif lr.additional_lecture_request and lr.additional_lecture_request.subject:
+                    lecture_names.append(lr.additional_lecture_request.subject)
+
+            timeline: list[dict] = []
+            if rec is not None:
+                punch_in_dt = rec.punch_in_time
+                punch_out_dt = rec.punch_out_time
+                rec_status = rec.status.value if hasattr(rec.status, "value") else str(rec.status)
+                is_late = bool(rec.is_late)
+                late_mins = rec.late_by_minutes or 0
+                is_early = bool(rec.is_early_departure)
+                early_mins = 0
+                if is_early and punch_out_dt and shift:
+                    expected_end = datetime.combine(rec.date, shift.end_time)
+                    if shift.is_overnight:
+                        expected_end += timedelta(days=1)
+                    if punch_out_dt < expected_end:
+                        early_mins = max(1, int((expected_end - punch_out_dt).total_seconds() // 60))
+                break_mins = rec.total_break_minutes or 0
+                work_mins = rec.net_working_minutes or rec.total_working_minutes or 0
+                overtime_mins = rec.overtime_minutes or 0
+                is_manual = bool(rec.is_manual_override)
+
+                step_num = 1
+                if punch_in_dt:
+                    in_loc = (
+                        f"{campus_name} ({round(rec.punch_in_distance_m)}m)"
+                        if rec.punch_in_gps_verified and rec.punch_in_distance_m is not None
+                        else (f"{campus_name} (Geofence)" if rec.punch_in_gps_verified else campus_name)
+                    )
+                    timeline.append({
+                        "step": step_num,
+                        "type": "punch_in",
+                        "label": "Punch In",
+                        "time_display": punch_in_dt.strftime("%I:%M %p"),
+                        "badge": "Late" if is_late else "On Time",
+                        "badge_tone": "warning" if is_late else "success",
+                        "location": in_loc,
+                        "location_sub": campus_address,
+                        "method": "Override" if is_manual else ("Face" if rec.punch_in_face_verified else "Web"),
+                        "device": "Admin Override" if is_manual else "Web Portal",
+                        "face_verified": bool(rec.punch_in_face_verified),
+                        "gps_verified": bool(rec.punch_in_gps_verified),
+                    })
+                    step_num += 1
+
+                for br in sorted(rec.breaks or [], key=lambda b: b.break_start or datetime.min):
+                    if br.break_start:
+                        b_end = br.break_end.strftime("%I:%M %p") if br.break_end else "Active"
+                        b_dur = f"{br.duration_minutes}m" if br.duration_minutes is not None else "Ongoing"
+                        timeline.append({
+                            "step": step_num,
+                            "type": "break",
+                            "label": "Break",
+                            "time_display": f"{br.break_start.strftime('%I:%M %p')} – {b_end}",
+                            "badge": b_dur,
+                            "badge_tone": "info",
+                            "location": campus_name,
+                            "location_sub": "Break session",
+                            "method": "Portal",
+                            "device": "Web Portal",
+                            "face_verified": False,
+                            "gps_verified": False,
+                        })
+                        step_num += 1
+
+                if punch_out_dt:
+                    out_loc = (
+                        f"{campus_name} ({round(rec.punch_out_distance_m)}m)"
+                        if rec.punch_out_gps_verified and rec.punch_out_distance_m is not None
+                        else (f"{campus_name} (Geofence)" if rec.punch_out_gps_verified else campus_name)
+                    )
+                    timeline.append({
+                        "step": step_num,
+                        "type": "punch_out",
+                        "label": "Punch Out",
+                        "time_display": punch_out_dt.strftime("%I:%M %p"),
+                        "badge": "Early Out" if is_early else "Completed",
+                        "badge_tone": "danger" if is_early else "success",
+                        "location": out_loc,
+                        "location_sub": campus_address,
+                        "method": "Override" if is_manual else ("Face" if rec.punch_out_face_verified else "Web"),
+                        "device": "Admin Override" if is_manual else "Web Portal",
+                        "face_verified": bool(rec.punch_out_face_verified),
+                        "gps_verified": bool(rec.punch_out_gps_verified),
+                    })
+            else:
+                # Synthesize daily row from per-lecture punches
+                punch_in_dt = day_lecs[0].punch_in_time
+                completed_outs = [l.punch_out_time for l in day_lecs if l.punch_out_time is not None]
+                all_punched_out = all(l.punch_out_time is not None for l in day_lecs)
+                punch_out_dt = max(completed_outs) if (all_punched_out and completed_outs) else None
+                rec_status = "punched_out" if punch_out_dt else "present"
+                is_late = False
+                late_mins = 0
+                is_early = False
+                early_mins = 0
+                break_mins = 0
+                work_mins = sum(
+                    max(0, int((l.punch_out_time - l.punch_in_time).total_seconds() // 60))
+                    for l in day_lecs
+                    if l.punch_in_time and l.punch_out_time
+                )
+                overtime_mins = max(0, work_mins - required_mins) if punch_out_dt else 0
+                is_manual = False
+
+                step_num = 1
+                for lr in day_lecs:
+                    subj = (
+                        lr.weekly_lecture.subject
+                        if lr.weekly_lecture and lr.weekly_lecture.subject
+                        else (
+                            lr.additional_lecture_request.subject
+                            if lr.additional_lecture_request and lr.additional_lecture_request.subject
+                            else "Lecture"
+                        )
+                    )
+                    room = (
+                        lr.weekly_lecture.room
+                        if lr.weekly_lecture and lr.weekly_lecture.room
+                        else (
+                            lr.additional_lecture_request.room
+                            if lr.additional_lecture_request and lr.additional_lecture_request.room
+                            else None
+                        )
+                    )
+                    loc_label = f"{campus_name} · {room}" if room else campus_name
+                    if lr.punch_in_time:
+                        sched_start = (
+                            lr.weekly_lecture.start_time
+                            if lr.weekly_lecture
+                            else (lr.additional_lecture_request.start_time if lr.additional_lecture_request else None)
+                        )
+                        lec_late = False
+                        if sched_start:
+                            sched_dt = datetime.combine(rec_date, sched_start)
+                            if lr.punch_in_time > sched_dt + timedelta(minutes=5):
+                                lec_late = True
+                                is_late = True
+                                late_mins = max(late_mins, int((lr.punch_in_time - sched_dt).total_seconds() // 60))
+                        timeline.append({
+                            "step": step_num,
+                            "type": "punch_in",
+                            "label": f"Punch In · {subj}",
+                            "time_display": lr.punch_in_time.strftime("%I:%M %p"),
+                            "badge": "Late" if lec_late else "On Time",
+                            "badge_tone": "warning" if lec_late else "success",
+                            "location": loc_label,
+                            "location_sub": campus_address,
+                            "method": "Face" if lr.punch_in_face_verified else "Web",
+                            "device": "Web Portal",
+                            "face_verified": bool(lr.punch_in_face_verified),
+                            "gps_verified": True,
+                        })
+                        step_num += 1
+                    if lr.punch_out_time:
+                        sched_end = (
+                            lr.weekly_lecture.end_time
+                            if lr.weekly_lecture
+                            else (lr.additional_lecture_request.end_time if lr.additional_lecture_request else None)
+                        )
+                        lec_early = False
+                        if sched_end:
+                            end_dt = datetime.combine(rec_date, sched_end)
+                            if lr.punch_out_time < end_dt - timedelta(minutes=5):
+                                lec_early = True
+                                is_early = True
+                                early_mins = max(early_mins, int((end_dt - lr.punch_out_time).total_seconds() // 60))
+                        timeline.append({
+                            "step": step_num,
+                            "type": "punch_out",
+                            "label": f"Punch Out · {subj}",
+                            "time_display": lr.punch_out_time.strftime("%I:%M %p"),
+                            "badge": "Early Out" if lec_early else "Completed",
+                            "badge_tone": "danger" if lec_early else "success",
+                            "location": loc_label,
+                            "location_sub": campus_address,
+                            "method": "Face" if lr.punch_out_face_verified else "Web",
+                            "device": "Web Portal",
+                            "face_verified": bool(lr.punch_out_face_verified),
+                            "gps_verified": True,
+                        })
+                        step_num += 1
+
+            if status_filter != "all":
+                if status_filter == "late" and not is_late:
+                    continue
+                elif status_filter != "late" and rec_status != status_filter:
+                    continue
+
+            dept_name = emp.department.name if emp.department else None
+            if search and search.strip():
+                q = search.strip().lower()
+                haystack = " ".join(
+                    filter(
+                        None,
+                        [
+                            emp.full_name,
+                            emp.employee_id,
+                            emp.designation,
+                            dept_name,
+                            rec_date.isoformat(),
+                            rec_date.strftime("%d %b, %Y"),
+                            rec_date.strftime("%A"),
+                            " ".join(lecture_names),
+                        ],
+                    )
+                ).lower()
+                if q not in haystack:
+                    continue
+
+            parts = [p for p in emp.full_name.strip().split() if p]
+            initials = ((parts[0][0] + parts[-1][0]) if len(parts) > 1 else (parts[0][:2] if parts else "U")).upper()
+
+            rows.append({
+                "id": f"att-{rec.id}" if rec else f"lec-{uid}-{rec_date.isoformat()}",
+                "record_id": rec.id if rec else None,
+                "faculty_id": emp.id,
+                "employee_id": emp.employee_id,
+                "full_name": emp.full_name,
+                "designation": emp.designation or (emp.role.value.replace("_", " ").title() if hasattr(emp.role, "value") else "Faculty"),
+                "department_name": dept_name,
+                "initials": initials,
+                "is_online": bool(punch_in_dt and not punch_out_dt),
+                "date": rec_date.isoformat(),
+                "date_display": rec_date.strftime("%d %b, %Y"),
+                "day_name": rec_date.strftime("%A"),
+                "timezone": tz_name,
+                "timezone_abbr": tz_abbr,
+                "punch_in_time": punch_in_dt.strftime("%H:%M:%S") if punch_in_dt else None,
+                "punch_out_time": punch_out_dt.strftime("%H:%M:%S") if punch_out_dt else None,
+                "punch_in_display": punch_in_dt.strftime("%I:%M %p") if punch_in_dt else None,
+                "punch_out_display": punch_out_dt.strftime("%I:%M %p") if punch_out_dt else None,
+                "status": rec_status,
+                "is_late": is_late,
+                "late_by_minutes": late_mins,
+                "is_early_departure": is_early,
+                "early_by_minutes": early_mins,
+                "overtime_minutes": overtime_mins,
+                "total_break_minutes": break_mins,
+                "break_quota_minutes": break_quota,
+                "total_working_minutes": work_mins,
+                "required_minutes": required_mins,
+                "is_manual_override": is_manual,
+                "lectures_summary": ", ".join(dict.fromkeys(lecture_names)) if lecture_names else None,
+                "timeline": timeline,
+            })
+
+        rows.sort(key=lambda item: (item["date"], item["punch_in_time"] or ""), reverse=True)
+        return rows
+
+    @app.get("/attendance/daily")
+    def my_daily_attendance(
+        start_date: date | None = None,
+        end_date: date | None = None,
+        status_filter: str = "all",
+        search: str | None = None,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        today = _attendance_now().date()
+        start = start_date or (today - timedelta(days=30))
+        end = end_date or today
+        if end < start or (end - start).days > 366:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attendance date range.")
+        items = _build_daily_attendance_rows(db, user.college_id, [user], start, end, status_filter, search)
+        return {"items": items, "total": len(items)}
+
+    @app.get("/admin/attendance/daily")
+    def admin_daily_attendance(
+        start_date: date | None = None,
+        end_date: date | None = None,
+        department_id: int | None = None,
+        status_filter: str = "all",
+        search: str | None = None,
+        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
+        db: Session = Depends(get_db),
+    ):
+        today = _attendance_now().date()
+        start = start_date or (today - timedelta(days=30))
+        end = end_date or today
+        if end < start or (end - start).days > 366:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attendance date range.")
+        emp_q = db.query(models.User).filter(models.User.college_id == admin.college_id)
+        if admin.role == models.UserRole.HOD:
+            emp_q = emp_q.filter(models.User.department_id == admin.department_id)
+        elif department_id is not None:
+            emp_q = emp_q.filter(models.User.department_id == department_id)
+        employees = emp_q.all()
+        items = _build_daily_attendance_rows(db, admin.college_id, employees, start, end, status_filter, search)
+        return {"items": items, "total": len(items)}
+
     @app.get("/attendance/mine")
     def my_attendance(
         start_date: date | None = None,
@@ -5536,7 +5915,7 @@ def create_app() -> FastAPI:
                 "email": user.email,
                 "designation": user.designation or "Visiting Faculty",
                 "department": user.department.name if user.department else "General",
-                "college_name": user.college.name if user.college else "AttendEase Campus",
+                "college_name": user.college.name if user.college else "Department of Computer Science",
                 "profile_photo": user.profile_photo,
                 "face_enrolled": bool(user.face_enrolled),
                 "biometric_status": bio_status,

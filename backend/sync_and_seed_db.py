@@ -73,8 +73,8 @@ db = Session()
 college = db.query(models.College).first()
 if not college:
     college = models.College(
-        name="AttendEase College Campus",
-        code="ATTENDEASE-INST",
+        name="Department of Computer Science",
+        code="DCS",
         address="100 Academic Avenue, Tech City, Gujarat 380009",
         phone="+91 79 2397 5000",
         email="info@attendease.edu",
@@ -87,8 +87,8 @@ if not college:
     db.commit()
     db.refresh(college)
 else:
-    college.name = "AttendEase College Campus"
-    college.code = "ATTENDEASE-INST"
+    college.name = "Department of Computer Science"
+    college.code = "DCS"
     college.address = "100 Academic Avenue, Tech City, Gujarat 380009"
     college.phone = "+91 79 2397 5000"
     college.email = "info@attendease.edu"
