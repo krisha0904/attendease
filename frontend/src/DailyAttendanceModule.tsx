@@ -99,9 +99,11 @@ function formatReqHours(mins: number): string {
 
 export function DailyAttendanceModule({
   mode,
+  embedded = false,
 }: {
   mode: 'user' | 'admin'
   user?: User
+  embedded?: boolean
 }) {
   const [startDate, setStartDate] = useState<string>(() => {
     const d = new Date()
@@ -215,30 +217,31 @@ export function DailyAttendanceModule({
   return (
     <div className="daily-att-page">
       {/* Header Row */}
-      <div className="daily-att-header">
-        <div>
-          <h1>Attendance</h1>
-          <div className="daily-att-breadcrumb">
-            <span>AttendEase</span>
-            <span>&rsaquo;</span>
-            {mode === 'admin' && (
-              <>
-                <span>Reports</span>
-                <span>&rsaquo;</span>
-              </>
-            )}
-            <strong>Attendance</strong>
+      {!embedded && (
+        <div className="daily-att-header">
+          <div>
+            <h1>Attendance</h1>
+            <div className="daily-att-breadcrumb">
+              <span>AttendEase</span>
+              <span>&rsaquo;</span>
+              {mode === 'admin' && (
+                <>
+                  <span>Reports</span>
+                  <span>&rsaquo;</span>
+                </>
+              )}
+              <strong>Attendance</strong>
+            </div>
+          </div>
+
+          <div className="daily-att-pill-tabs">
+            <span className="daily-att-pill-tab active">
+              <Calendar size={14} />
+              <span>Daily Attendance</span>
+            </span>
           </div>
         </div>
-
-        {/* Top-right Daily Attendance Pill */}
-        <div className="daily-att-pill-tabs">
-          <span className="daily-att-pill-tab active">
-            <Calendar size={14} />
-            <span>Daily Attendance</span>
-          </span>
-        </div>
-      </div>
+      )}
 
       <>
           {/* Search & Filter Row */}

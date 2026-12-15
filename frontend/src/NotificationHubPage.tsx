@@ -306,13 +306,13 @@ export const NotificationHubPage: React.FC = () => {
       {/* Live KPIs */}
       <div className="stats-grid" style={{ marginBottom: '1.5rem' }}>
         <div className="stat-card">
-          <div className="stat-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
+          <div className="stat-icon-wrapper" style={{ background: 'rgba(2, 132, 199, 0.1)', color: '#0284c7' }}>
             <Radio size={22} />
           </div>
           <div className="stat-content">
             <span className="stat-label">Active Broadcasts</span>
             <span className="stat-value">{kpis.active_broadcasts}</span>
-            <span className="stat-note" style={{ color: '#6366f1' }}>Visible to Institution</span>
+            <span className="stat-note" style={{ color: '#0284c7' }}>Visible to Institution</span>
           </div>
         </div>
 
@@ -351,24 +351,22 @@ export const NotificationHubPage: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid #1e293b' }}>
+      <div className="daily-att-pill-tabs" style={{ marginBottom: '1.25rem' }}>
         <button
           type="button"
-          className={`button ${activeTab === 'broadcasts' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'broadcasts' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('broadcasts')}
-          style={{ borderRadius: '8px 8px 0 0', padding: '8px 16px' }}
         >
-          <Megaphone size={15} style={{ marginRight: '6px' }} />
-          <span>Institution Announcements ({announcements.length})</span>
+          <Megaphone size={14} />
+          <span>Announcements ({announcements.length})</span>
         </button>
         <button
           type="button"
-          className={`button ${activeTab === 'inbox' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'inbox' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('inbox')}
-          style={{ borderRadius: '8px 8px 0 0', padding: '8px 16px' }}
         >
-          <Bell size={15} style={{ marginRight: '6px' }} />
-          <span>Personal Alerts Inbox {unreadCount > 0 ? `(${unreadCount} new)` : ''}</span>
+          <Bell size={14} />
+          <span>Alerts Inbox {unreadCount > 0 ? `(${unreadCount})` : ''}</span>
         </button>
       </div>
 
@@ -455,7 +453,7 @@ export const NotificationHubPage: React.FC = () => {
                   {loading ? (
                     <tr>
                       <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem' }}>
-                        <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#6366f1' }} />
+                        <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#0284c7' }} />
                         <p>Loading broadcasts...</p>
                       </td>
                     </tr>
@@ -470,11 +468,11 @@ export const NotificationHubPage: React.FC = () => {
                     announcements.map((ann) => (
                       <tr key={ann.id}>
                         <td>
-                          <div style={{ fontWeight: 600, color: '#f8fafc' }}>{ann.title}</div>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>{ann.title}</div>
                           <div
                             style={{
                               fontSize: '0.8rem',
-                              color: '#94a3b8',
+                              color: '#64748b',
                               maxWidth: '320px',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -490,7 +488,7 @@ export const NotificationHubPage: React.FC = () => {
                               href={ann.action_url}
                               target="_blank"
                               rel="noreferrer"
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.75rem', color: '#6366f1', marginTop: '0.2rem' }}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.75rem', color: '#0284c7', marginTop: '0.2rem' }}
                             >
                               <ExternalLink size={11} />
                               <span>Action Link</span>
@@ -521,16 +519,16 @@ export const NotificationHubPage: React.FC = () => {
                         </td>
 
                         <td>
-                          <div style={{ fontWeight: 500, color: '#f1f5f9', fontSize: '0.85rem' }}>
+                          <div style={{ fontWeight: 500, color: '#0f172a', fontSize: '0.85rem' }}>
                             {ann.target_department_name}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: '#38bdf8' }}>
+                          <div style={{ fontSize: '0.75rem', color: '#0284c7' }}>
                             {ann.target_role ? `Role: ${ann.target_role}` : 'All Roles'}
                           </div>
                         </td>
 
                         <td>
-                          <div style={{ fontSize: '0.85rem', color: '#cbd5e1' }}>{ann.created_by_name}</div>
+                          <div style={{ fontSize: '0.85rem', color: '#475569' }}>{ann.created_by_name}</div>
                         </td>
 
                         <td>
@@ -633,8 +631,8 @@ export const NotificationHubPage: React.FC = () => {
                     justifyContent: 'space-between',
                     padding: '0.85rem 1rem',
                     borderRadius: '8px',
-                    background: n.is_read ? '#0f172a' : 'rgba(99, 102, 241, 0.08)',
-                    border: `1px solid ${n.is_read ? '#1e293b' : 'rgba(99, 102, 241, 0.3)'}`,
+                    background: n.is_read ? '#ffffff' : '#f0f9ff',
+                    border: `1px solid ${n.is_read ? '#e2e8f0' : '#bae6fd'}`,
                     transition: 'all 0.15s ease',
                   }}
                 >
@@ -645,20 +643,20 @@ export const NotificationHubPage: React.FC = () => {
                         borderRadius: '6px',
                         background:
                           n.type === 'urgent' || n.priority === 'critical'
-                            ? 'rgba(239, 68, 68, 0.2)'
+                            ? '#fef2f2'
                             : n.type === 'warning'
-                            ? 'rgba(245, 158, 11, 0.2)'
+                            ? '#fffbeb'
                             : n.type === 'success'
-                            ? 'rgba(16, 185, 129, 0.2)'
-                            : 'rgba(99, 102, 241, 0.2)',
+                            ? '#ecfdf5'
+                            : '#f0f9ff',
                         color:
                           n.type === 'urgent' || n.priority === 'critical'
-                            ? '#ef4444'
+                            ? '#dc2626'
                             : n.type === 'warning'
-                            ? '#f59e0b'
+                            ? '#d97706'
                             : n.type === 'success'
-                            ? '#10b981'
-                            : '#6366f1',
+                            ? '#059669'
+                            : '#0284c7',
                         marginTop: '2px',
                       }}
                     >
@@ -675,23 +673,23 @@ export const NotificationHubPage: React.FC = () => {
 
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <span style={{ fontWeight: 600, color: '#f8fafc', fontSize: '0.9rem' }}>{n.title}</span>
+                        <span style={{ fontWeight: 600, color: '#0f172a', fontSize: '0.9rem' }}>{n.title}</span>
                         {!n.is_read && (
                           <span
                             style={{
                               width: '7px',
                               height: '7px',
                               borderRadius: '50%',
-                              background: '#6366f1',
+                              background: '#0284c7',
                               display: 'inline-block',
                             }}
                           />
                         )}
                       </div>
-                      <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#cbd5e1', lineHeight: 1.4 }}>
+                      <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#475569', lineHeight: 1.4 }}>
                         {n.message}
                       </p>
-                      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginTop: '0.4rem', fontSize: '0.75rem', color: '#94a3b8' }}>
+                      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginTop: '0.4rem', fontSize: '0.75rem', color: '#64748b' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                           <Clock size={11} />
                           {n.created_at ? new Date(n.created_at).toLocaleString() : ''}
@@ -699,7 +697,7 @@ export const NotificationHubPage: React.FC = () => {
                         {n.action_url && (
                           <a
                             href={n.action_url}
-                            style={{ color: '#6366f1', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                            style={{ color: '#0284c7', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                           >
                             <ExternalLink size={11} />
                             <span>Open</span>

@@ -1,14 +1,43 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  Activity, AlertCircle, Calendar, ChevronRight, Clock3,
-  FileEdit, Fingerprint, MapPin, RefreshCw, School, ShieldAlert, ShieldCheck,
-  UserCheck, Users
+  AlertCircle,
+  BookOpen,
+  Calendar,
+  ChevronRight,
+  Clock3,
+  FileEdit,
+  Fingerprint,
+  MapPin,
+  RefreshCw,
+  UserCheck,
+  Users,
 } from 'lucide-react'
-import {
-  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer,
-  Tooltip, XAxis, YAxis
-} from 'recharts'
 import { errorMessage, fetchJson } from './api'
+
+interface MasterTimetableItem {
+  id: number
+  day_of_week: number
+  day_name: string
+  subject: string
+  course_name: string | null
+  faculty_name: string
+  employee_id: string
+  room: string
+  start_time: string
+  end_time: string
+  status: string
+  is_today: boolean
+}
+
+interface NextLectureInfo {
+  subject: string
+  faculty_name: string
+  room: string
+  start_time: string
+  end_time: string
+  day_name: string
+  is_today: boolean
+}
 
 interface DashboardData {
   date: string
@@ -29,53 +58,9 @@ interface DashboardData {
     pending_biometric_enrollments: number
     pending_additional_lectures?: number
   }
-  visualisations: {
-    daily_overview: {
-      present: number
-      late: number
-      absent: number
-      on_campus: number
-      on_leave: number
-    }
-    weekly_trends: Array<{
-      date: string
-      day_name: string
-      present: number
-      late: number
-      records: number
-    }>
-    department_attendance: Array<{
-      department_id: number
-      department_name: string
-      department_code: string
-      total_faculty: number
-      present_today: number
-      attendance_percentage: number
-    }>
-    teaching_hours: {
-      scheduled_hours: number
-      completed_hours: number
-    }
-  }
   feeds: {
-    today_lectures: Array<{
-      id: number
-      subject: string
-      faculty_name: string
-      room: string
-      start_time: string
-      end_time: string
-      is_completed: boolean
-      is_upcoming: boolean
-    }>
-    upcoming_lectures: Array<{
-      id: number
-      subject: string
-      faculty_name: string
-      room: string
-      start_time: string
-      end_time: string
-    }>
+    next_lecture: NextLectureInfo | null
+    master_timetable: MasterTimetableItem[]
     recent_activity: Array<{
       id: number
       faculty_name: string
@@ -87,29 +72,30 @@ interface DashboardData {
       face_verified: boolean
       geofence_verified: boolean
     }>
-    recent_registrations: Array<{
-      id: number
-      employee_id: string
-      full_name: string
-      department: string
-      created_at: string
-      status: string
-    }>
-    recent_admin_activities: Array<{
-      id: number
-      action: string
-      resource_type: string
-      resource_id: number
-      timestamp: string
-    }>
-    verification_alerts: Array<{
-      id: number
-      faculty_name: string
-      action: string
-      result: string
-      timestamp: string
-      confidence_score: number | null
-    }>
+  }
+}
+
+const WEEKDAYS = [
+  { idx: 0, short: 'Mon', label: 'Monday' },
+  { idx: 1, short: 'Tue', label: 'Tuesday' },
+  { idx: 2, short: 'Wed', label: 'Wednesday' },
+  { idx: 3, short: 'Thu', label: 'Thursday' },
+  { idx: 4, short: 'Fri', label: 'Friday' },
+  { idx: 5, short: 'Sat', label: 'Saturday' },
+]
+
+function renderSlotBadge(status: string) {
+  switch (status) {
+    case 'completed':
+      return <span className="daily-att-chip chip-success">Completed</span>
+    case 'in_progress':
+      return <span className="daily-att-chip chip-warning">In Progress</span>
+    case 'upcoming':
+      return <span className="daily-att-chip chip-info">Upcoming</span>
+    case 'elapsed':
+      return <span className="daily-att-chip" style={{ background: '#f1f5f9', color: '#64748b' }}>Closed</span>
+    default:
+      return <span className="daily-att-chip" style={{ background: '#f1f5f9', color: '#475569' }}>Scheduled</span>
   }
 }
 
@@ -118,6 +104,10 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
+  const [selectedDay, setSelectedDay] = useState<number>(() => {
+    const wd = (new Date().getDay() + 6) % 7
+    return wd < 6 ? wd : 0
+  })
 
   const loadDashboard = async () => {
     try {
@@ -135,408 +125,383 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
 
   useEffect(() => {
     void loadDashboard()
-    // Auto-refresh every 60 seconds
     const interval = setInterval(() => void loadDashboard(), 60000)
     return () => clearInterval(interval)
   }, [])
 
+  const s = data?.statistics
+  const f = data?.feeds
+  const nextLecture = f?.next_lecture || null
+
+  const pendingTotal =
+    (s?.pending_biometric_enrollments ?? 0) +
+    (s?.pending_availability_requests ?? 0) +
+    (s?.pending_attendance_corrections ?? 0) +
+    (s?.pending_additional_lectures ?? 0)
+
+  const masterTimetable = useMemo(() => f?.master_timetable || [], [f])
+  const selectedDayLectures = useMemo(
+    () => masterTimetable.filter((item) => item.day_of_week === selectedDay),
+    [masterTimetable, selectedDay],
+  )
+
   if (loading && !data) {
     return (
-      <div className="admin-page-container">
-        <div className="admin-loading-card">
-          <RefreshCw className="admin-spin" size={24} />
-          <span>Loading real-time institutional metrics...</span>
+      <div className="daily-att-page" style={{ padding: '60px 20px', textAlign: 'center' }}>
+        <div className="admin-loading-card" style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+          <RefreshCw className="admin-spin" size={20} />
+          <span>Loading dashboard...</span>
         </div>
       </div>
     )
   }
 
-  const s = data?.statistics
-  const v = data?.visualisations
-  const f = data?.feeds
-
   return (
-    <div className="admin-page-container">
-      {/* Header */}
-      <div className="admin-page-header">
-        <div className="admin-page-titles">
-          <span className="admin-eyebrow">CAMPUS REAL-TIME MONITOR</span>
-          <h1>Executive Dashboard</h1>
-          <p className="admin-page-desc">
-            Live database records for faculty attendance, lecture execution, and campus operations.
-          </p>
+    <div className="daily-att-page">
+      {/* Header matching User Side, Timesheet, and Daily Attendance */}
+      <div className="daily-att-header">
+        <div>
+          <h1>Dashboard</h1>
+          <div className="daily-att-breadcrumb">
+            <span>AttendEase</span>
+            <span>&rsaquo;</span>
+            <strong>Dashboard</strong>
+          </div>
         </div>
-        <div className="admin-header-actions">
-          <span className="live-pulse-badge">
-            <span className="live-dot" /> LIVE DATA
-          </span>
+
+        <div className="daily-att-toolbar-right">
           <button
             type="button"
-            className="button button-secondary"
+            className="button button-secondary button-sm"
             onClick={() => void loadDashboard()}
             disabled={refreshing}
           >
-            <RefreshCw size={14} className={refreshing ? 'admin-spin' : ''} />
+            <RefreshCw size={13} className={refreshing ? 'admin-spin' : ''} />
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="notice notice-error mb-4">
-          <AlertCircle size={16} />
-          <span>{error}</span>
+        <div className="banner banner-error mb-4">
+          <AlertCircle size={18} />
+          <div>{error}</div>
         </div>
       )}
 
-      {/* Compact Executive Summary Strip */}
-      <div className="admin-stats-overview">
-        <div className="admin-kpi-grid">
-          <div className="admin-kpi-card" onClick={() => onNavigate('visiting_faculty')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-blue-subtle text-blue">
-              <Users size={17} />
+      {/* 4 Essential KPI Cards */}
+      <section className="ts-kpi-grid" style={{ marginBottom: '16px' }}>
+        <div className="ts-kpi-card" onClick={() => onNavigate('visiting_faculty')} style={{ cursor: 'pointer' }}>
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-blue">
+              <Users size={18} />
             </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Visiting Faculty</span>
-              <strong className="admin-kpi-value">{s?.total_visiting_faculty ?? 0}</strong>
-              <span className="admin-kpi-note">{s?.active_faculty ?? 0} active · {s?.inactive_faculty ?? 0} inactive</span>
-            </div>
-          </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('attendance')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-green-subtle text-green">
-              <UserCheck size={17} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Present Today</span>
-              <strong className="admin-kpi-value text-green">{s?.present_today ?? 0}</strong>
-              <span className="admin-kpi-note">{s?.faculty_currently_on_campus ?? 0} on campus · {s?.absent_today ?? 0} absent · {s?.late_arrivals ?? 0} late</span>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Visiting Faculty</div>
+              <div className="ts-kpi-sub">{s?.active_faculty ?? 0} active · {s?.inactive_faculty ?? 0} inactive</div>
             </div>
           </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('timetable')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-blue-subtle text-blue">
-              <School size={17} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Today’s Lectures</span>
-              <strong className="admin-kpi-value">{s?.today_scheduled_lectures ?? 0}</strong>
-              <span className="admin-kpi-note">{s?.completed_lectures ?? 0} completed</span>
-            </div>
-          </div>
-
-          <div className="admin-kpi-card" onClick={() => onNavigate('attendance_audit')} style={{ cursor: 'pointer' }}>
-            <div className="admin-kpi-icon-wrap bg-indigo-subtle text-indigo">
-              <Activity size={17} />
-            </div>
-            <div className="admin-kpi-content">
-              <span className="admin-kpi-label">Teaching Hours</span>
-              <strong className="admin-kpi-value">{v?.teaching_hours.completed_hours ?? 0}h</strong>
-              <span className="admin-kpi-note">of {v?.teaching_hours.scheduled_hours ?? 0}h scheduled</span>
-            </div>
-          </div>
+          <div className="ts-kpi-val">{s?.total_visiting_faculty ?? 0}</div>
         </div>
 
-        {/* Slim Pending Action Chips */}
-        <div className="admin-pending-strip">
-          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748b', marginRight: '4px' }}>
-            Pending Actions:
-          </span>
-          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('face_registration')}>
-            <Fingerprint size={14} />
-            <span>Face Approvals</span>
-            <strong>{s?.pending_biometric_enrollments ?? 0}</strong>
-          </button>
-          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('availability')}>
-            <UserCheck size={14} />
-            <span>Availability Requests</span>
-            <strong>{s?.pending_availability_requests ?? 0}</strong>
-          </button>
-          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('attendance_corrections')}>
-            <FileEdit size={14} />
-            <span>Attendance Corrections</span>
-            <strong>{s?.pending_attendance_corrections ?? 0}</strong>
-          </button>
-          <button type="button" className="admin-pending-chip" onClick={() => onNavigate('additional_lectures')}>
-            <Calendar size={14} />
-            <span>Additional Lectures</span>
-            <strong>{s?.pending_additional_lectures ?? 0}</strong>
-          </button>
+        <div className="ts-kpi-card" onClick={() => onNavigate('attendance')} style={{ cursor: 'pointer' }}>
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
+              <UserCheck size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Present Today</div>
+              <div className="ts-kpi-sub">
+                {s?.faculty_currently_on_campus ?? 0} on campus · {s?.late_arrivals ?? 0} late
+              </div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{s?.present_today ?? 0}</div>
         </div>
+
+        <div className="ts-kpi-card" onClick={() => onNavigate('timetable')} style={{ cursor: 'pointer' }}>
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-amber">
+              <BookOpen size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Today&apos;s Lectures</div>
+              <div className="ts-kpi-sub">{s?.completed_lectures ?? 0} completed</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{s?.today_scheduled_lectures ?? 0}</div>
+        </div>
+
+        <div className="ts-kpi-card" onClick={() => onNavigate('face_registration')} style={{ cursor: 'pointer' }}>
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-pink">
+              <Clock3 size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Pending Approvals</div>
+              <div className="ts-kpi-sub">Face, availability &amp; corrections</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{pendingTotal}</div>
+        </div>
+      </section>
+
+      {/* Pending Action Chips */}
+      <div className="admin-pending-strip" style={{ marginBottom: '16px' }}>
+        <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748b', marginRight: '4px' }}>
+          Pending Actions:
+        </span>
+        <button type="button" className="admin-pending-chip" onClick={() => onNavigate('face_registration')}>
+          <Fingerprint size={14} />
+          <span>Face Approvals</span>
+          <strong>{s?.pending_biometric_enrollments ?? 0}</strong>
+        </button>
+        <button type="button" className="admin-pending-chip" onClick={() => onNavigate('availability')}>
+          <UserCheck size={14} />
+          <span>Availability</span>
+          <strong>{s?.pending_availability_requests ?? 0}</strong>
+        </button>
+        <button type="button" className="admin-pending-chip" onClick={() => onNavigate('attendance_corrections')}>
+          <FileEdit size={14} />
+          <span>Corrections</span>
+          <strong>{s?.pending_attendance_corrections ?? 0}</strong>
+        </button>
+        <button type="button" className="admin-pending-chip" onClick={() => onNavigate('additional_lectures')}>
+          <Calendar size={14} />
+          <span>Additional Lectures</span>
+          <strong>{s?.pending_additional_lectures ?? 0}</strong>
+        </button>
       </div>
 
-      {/* Visualisations Section */}
-      <div className="admin-two-col-grid mb-6">
-        {/* Weekly Attendance Trend Chart */}
-        <div className="panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Weekly Attendance Trends</h3>
-              <p className="muted">Last 7 days attendance verified in database</p>
-            </div>
-            <span className="badge badge-approved">7-Day Trend</span>
+      {/* Next Lecture Spotlight */}
+      <section className="ts-employee-card" style={{ marginBottom: '16px' }}>
+        <div className="ts-employee-left">
+          <div className="ts-avatar" style={{ background: '#e0f2fe', color: '#0369a1' }}>
+            <Clock3 size={20} />
           </div>
-
-          <div style={{ width: '100%', height: 260 }}>
-            {v?.weekly_trends && v.weekly_trends.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={v.weekly_trends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                  <XAxis dataKey="day_name" stroke="#94a3b8" fontSize={11} />
-                  <YAxis stroke="#94a3b8" fontSize={11} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#0b1329', border: '1px solid #1e293b', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-                  <Bar dataKey="present" name="Present Faculty" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="late" name="Late Arrivals" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="empty-state">
-                <Clock3 size={24} />
-                <span>No attendance trend data recorded for this week.</span>
-              </div>
-            )}
+          <div>
+            <div className="ts-meta-label" style={{ color: '#0284c7' }}>
+              {nextLecture?.is_today ? 'NEXT LECTURE TODAY' : 'NEXT SCHEDULED LECTURE'}
+            </div>
+            <div className="ts-employee-name">
+              {nextLecture ? nextLecture.subject : 'No upcoming lectures scheduled'}
+            </div>
+            <div className="daily-att-sub">
+              {nextLecture
+                ? `Faculty: ${nextLecture.faculty_name}`
+                : 'Add entries in Lecture & Timetable Management to view upcoming sessions.'}
+            </div>
           </div>
         </div>
 
-        {/* Department-wise Attendance */}
-        <div className="panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Department-wise Attendance</h3>
-              <p className="muted">Today’s faculty attendance rates across departments</p>
+        {nextLecture && (
+          <div className="ts-employee-meta">
+            <div className="ts-meta-col">
+              <span className="ts-meta-label">FACULTY</span>
+              <strong className="ts-meta-value">{nextLecture.faculty_name}</strong>
             </div>
-            <button className="button button-link" onClick={() => onNavigate('departments')}>
-              View all
-            </button>
+            <div className="ts-meta-col">
+              <span className="ts-meta-label">DAY &amp; TIME</span>
+              <strong className="ts-meta-value">
+                {nextLecture.day_name}, {nextLecture.start_time} – {nextLecture.end_time}
+              </strong>
+            </div>
+            <div className="ts-meta-col">
+              <span className="ts-meta-label">CLASSROOM</span>
+              <strong className="ts-meta-value">Room {nextLecture.room}</strong>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Master Timetable (Day-Wise) */}
+      <div className="daily-att-card" style={{ marginBottom: '16px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+            padding: '16px 18px',
+            borderBottom: '1px solid #e2e8f0',
+          }}
+        >
+          <div>
+            <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 700, color: '#0f172a' }}>
+              Master Timetable (Day-Wise)
+            </h3>
+            <div className="daily-att-sub">
+              Who is scheduled next across each day of the week
+            </div>
           </div>
 
-          <div className="department-attendance-list">
-            {v?.department_attendance && v.department_attendance.length > 0 ? (
-              v.department_attendance.map((dept) => (
-                <div key={dept.department_id} className="dept-attendance-row">
-                  <div className="dept-attendance-info">
-                    <strong>{dept.department_name}</strong>
-                    <span className="muted">
-                      {dept.present_today} of {dept.total_faculty} faculty present ({dept.attendance_percentage}%)
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <div className="daily-att-pill-tabs">
+              {WEEKDAYS.map((d) => {
+                const count = masterTimetable.filter((m) => m.day_of_week === d.idx).length
+                const isSelected = selectedDay === d.idx
+                return (
+                  <button
+                    key={d.idx}
+                    type="button"
+                    className={`daily-att-pill-tab ${isSelected ? 'active' : ''}`}
+                    onClick={() => setSelectedDay(d.idx)}
+                  >
+                    <span>{d.short}</span>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        padding: '1px 6px',
+                        borderRadius: '8px',
+                        background: isSelected ? '#e0f2fe' : '#e2e8f0',
+                        color: isSelected ? '#0369a1' : '#475569',
+                      }}
+                    >
+                      {count}
                     </span>
-                  </div>
-                  <div className="dept-progress-wrap">
-                    <div className="dept-progress-bar">
-                      <div
-                        className="dept-progress-fill"
-                        style={{ width: `${Math.min(100, dept.attendance_percentage)}%` }}
-                      />
-                    </div>
-                    <span className="dept-pct">{dept.attendance_percentage}%</span>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted">No departments configured yet.</p>
-            )}
+                  </button>
+                )
+              })}
+            </div>
+
+            <button
+              type="button"
+              className="button button-secondary button-sm"
+              onClick={() => onNavigate('timetable')}
+            >
+              Manage Timetable <ChevronRight size={14} />
+            </button>
           </div>
+        </div>
+
+        <div className="table-scroll">
+          <table className="daily-att-table">
+            <thead>
+              <tr>
+                <th>TIME SLOT</th>
+                <th>SUBJECT</th>
+                <th>FACULTY</th>
+                <th>CLASSROOM</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedDayLectures.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="daily-att-empty">
+                    No lectures scheduled on {WEEKDAYS.find((d) => d.idx === selectedDay)?.label}.
+                  </td>
+                </tr>
+              ) : (
+                selectedDayLectures.map((lec) => (
+                  <tr key={`${lec.day_of_week}-${lec.id}`} className="daily-att-row" style={{ cursor: 'default' }}>
+                    <td>
+                      <div className="daily-att-punch-range">
+                        {lec.start_time} – {lec.end_time}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="daily-att-emp-name" style={{ textTransform: 'none', fontSize: '13.5px' }}>
+                        {lec.subject}
+                      </div>
+                      {lec.course_name && <div className="daily-att-sub">{lec.course_name}</div>}
+                    </td>
+                    <td>
+                      <div className="daily-att-metric" style={{ fontSize: '13px' }}>
+                        {lec.faculty_name}
+                      </div>
+                      {lec.employee_id && <div className="daily-att-sub">{lec.employee_id}</div>}
+                    </td>
+                    <td>
+                      <span className="daily-att-sub" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#334155', fontWeight: 600 }}>
+                        <MapPin size={13} className="th-icon-blue" /> {lec.room}
+                      </span>
+                    </td>
+                    <td>{renderSlotBadge(lec.status)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      {/* Real-time Feeds: Lectures & Activities */}
-      <div className="admin-two-col-grid mb-6">
-        {/* Today's Lecture Schedule */}
-        <div className="panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Today’s Scheduled Lectures</h3>
-              <p className="muted">Active timetable sessions for today</p>
-            </div>
-            <button className="button button-secondary" onClick={() => onNavigate('timetable')}>
-              Full Timetable <ChevronRight size={14} />
-            </button>
+      {/* Today's Attendance Activity */}
+      <div className="daily-att-card">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+            padding: '16px 18px',
+            borderBottom: '1px solid #e2e8f0',
+          }}
+        >
+          <div>
+            <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 700, color: '#0f172a' }}>
+              Recent Attendance Activity
+            </h3>
+            <div className="daily-att-sub">Latest faculty punch-in and punch-out records</div>
           </div>
-
-          <div className="admin-lecture-feed">
-            {f?.today_lectures && f.today_lectures.length > 0 ? (
-              f.today_lectures.slice(0, 6).map((lec) => (
-                <div key={lec.id} className="admin-lecture-card">
-                  <div className="admin-lecture-time">
-                    <Clock3 size={14} />
-                    <span>{lec.start_time.slice(0, 5)} – {lec.end_time.slice(0, 5)}</span>
-                  </div>
-                  <div className="admin-lecture-details">
-                    <strong>{lec.subject}</strong>
-                    <span>{lec.faculty_name} · Room {lec.room}</span>
-                  </div>
-                  <div className="admin-lecture-badge">
-                    {lec.is_completed ? (
-                      <span className="badge badge-approved">Completed</span>
-                    ) : lec.is_upcoming ? (
-                      <span className="badge badge-pending">Upcoming</span>
-                    ) : (
-                      <span className="badge badge-present">In Progress</span>
-                    )}
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="empty-state">
-                <School size={22} />
-                <span>No lectures scheduled for today.</span>
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            className="button button-secondary button-sm"
+            onClick={() => onNavigate('attendance')}
+          >
+            View All <ChevronRight size={14} />
+          </button>
         </div>
 
-        {/* Recent Attendance Activity Stream */}
-        <div className="panel">
-          <div className="panel-heading">
-            <div>
-              <h3>Recent Attendance Activity</h3>
-              <p className="muted">Real-time punch records and biometric verification</p>
-            </div>
-            <button className="button button-secondary" onClick={() => onNavigate('attendance')}>
-              View Log <ChevronRight size={14} />
-            </button>
-          </div>
-
-          <div className="table-scroll">
-            <table className="admin-data-table">
-              <thead>
-                <tr>
-                  <th>Faculty</th>
-                  <th>Punch In</th>
-                  <th>Punch Out</th>
-                  <th>Face ID</th>
-                  <th>GPS</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {f?.recent_activity && f.recent_activity.length > 0 ? (
-                  f.recent_activity.map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        <strong>{item.faculty_name}</strong>
-                        <div className="muted" style={{ fontSize: '10.5px' }}>{item.employee_id}</div>
-                      </td>
-                      <td>{item.punch_in}</td>
-                      <td>{item.punch_out}</td>
-                      <td>
-                        {item.face_verified ? (
-                          <span className="text-green" title="Face verified"><ShieldCheck size={16} /></span>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        {item.geofence_verified ? (
-                          <span className="text-green" title="Campus geofence verified"><MapPin size={16} /></span>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td>
-                        <span className={`badge badge-${item.status}`}>
-                          {item.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={6} className="text-center muted py-4">
-                      No attendance activity recorded today yet.
+        <div className="table-scroll">
+          <table className="daily-att-table">
+            <thead>
+              <tr>
+                <th>FACULTY</th>
+                <th>DATE</th>
+                <th>PUNCH IN</th>
+                <th>PUNCH OUT</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {f?.recent_activity && f.recent_activity.length > 0 ? (
+                f.recent_activity.map((item) => (
+                  <tr key={item.id} className="daily-att-row" style={{ cursor: 'default' }}>
+                    <td>
+                      <div className="daily-att-emp-name" style={{ textTransform: 'none', fontSize: '13px' }}>
+                        {item.faculty_name}
+                      </div>
+                      <div className="daily-att-sub">{item.employee_id}</div>
+                    </td>
+                    <td>
+                      <div className="daily-att-sub" style={{ color: '#334155', fontWeight: 600 }}>
+                        {item.date}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="daily-att-metric" style={{ fontSize: '13px' }}>{item.punch_in}</div>
+                    </td>
+                    <td>
+                      <div className="daily-att-metric" style={{ fontSize: '13px' }}>{item.punch_out}</div>
+                    </td>
+                    <td>
+                      <span className={`badge badge-${item.status}`}>{item.status}</span>
                     </td>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Feeds: Registrations, Alerts, & Admin Activity */}
-      <div className="admin-three-col-grid">
-        {/* Recent Registrations */}
-        <div className="panel">
-          <div className="panel-heading">
-            <h3>Recent Faculty</h3>
-            <button className="button button-link" onClick={() => onNavigate('visiting_faculty')}>
-              Manage
-            </button>
-          </div>
-          <div className="mini-feed-list">
-            {f?.recent_registrations && f.recent_registrations.length > 0 ? (
-              f.recent_registrations.map((r) => (
-                <div key={r.id} className="mini-feed-item">
-                  <div className="mini-feed-avatar">
-                    {r.full_name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="mini-feed-info">
-                    <strong>{r.full_name}</strong>
-                    <span>{r.employee_id} · {r.department}</span>
-                  </div>
-                  <span className={`badge badge-${r.status === 'active' ? 'approved' : 'rejected'}`}>
-                    {r.status}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <p className="muted">No recent registrations.</p>
-            )}
-          </div>
-        </div>
-
-        {/* Verification Failure Alerts */}
-        <div className="panel">
-          <div className="panel-heading">
-            <h3 className="text-red flex items-center gap-2">
-              <ShieldAlert size={16} /> Verification Alerts
-            </h3>
-          </div>
-          <div className="mini-feed-list">
-            {f?.verification_alerts && f.verification_alerts.length > 0 ? (
-              f.verification_alerts.map((al) => (
-                <div key={al.id} className="mini-feed-item alert-item">
-                  <div className="mini-feed-info">
-                    <strong>{al.faculty_name}</strong>
-                    <span className="text-red">Failed {al.action} ({al.result})</span>
-                    <small className="muted">{al.timestamp}</small>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="clean-alert-box">
-                <ShieldCheck size={20} className="text-green" />
-                <span>Zero biometric or spoof alerts in last 48 hours.</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Recent Administrative Logs */}
-        <div className="panel">
-          <div className="panel-heading">
-            <h3>Admin Activities</h3>
-            <button className="button button-link" onClick={() => onNavigate('audit_logs')}>
-              Audit Log
-            </button>
-          </div>
-          <div className="mini-feed-list">
-            {f?.recent_admin_activities && f.recent_admin_activities.length > 0 ? (
-              f.recent_admin_activities.map((act) => (
-                <div key={act.id} className="mini-feed-item">
-                  <div className="mini-feed-info">
-                    <strong>{act.action}</strong>
-                    <span>{act.resource_type} #{act.resource_id}</span>
-                    <small className="muted">{act.timestamp}</small>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted">No recent administrative changes.</p>
-            )}
-          </div>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="daily-att-empty">
+                    No attendance activity recorded yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

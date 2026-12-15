@@ -440,13 +440,13 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
+          <div className="stat-icon-wrapper" style={{ background: 'rgba(2, 132, 199, 0.1)', color: '#0284c7' }}>
             <Calendar size={22} />
           </div>
           <div className="stat-content">
             <span className="stat-label">Total Days Approved</span>
             <span className="stat-value">{kpis.total_days_approved}</span>
-            <span className="stat-note" style={{ color: '#6366f1' }}>Working Days Covered</span>
+            <span className="stat-note" style={{ color: '#0284c7' }}>Working Days Covered</span>
           </div>
         </div>
 
@@ -463,24 +463,22 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
       </div>
 
       {/* Navigation Tabs */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', borderBottom: '1px solid #1e293b' }}>
+      <div className="daily-att-pill-tabs" style={{ marginBottom: '1.25rem' }}>
         <button
           type="button"
-          className={`button ${activeTab === 'applications' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'applications' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('applications')}
-          style={{ borderRadius: '8px 8px 0 0', padding: '8px 16px' }}
         >
-          <UserCheck size={15} style={{ marginRight: '6px' }} />
-          <span>Leave Applications & Impact</span>
+          <UserCheck size={14} />
+          <span>Leave Applications</span>
         </button>
         <button
           type="button"
-          className={`button ${activeTab === 'types' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'types' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('types')}
-          style={{ borderRadius: '8px 8px 0 0', padding: '8px 16px' }}
         >
-          <BookOpen size={15} style={{ marginRight: '6px' }} />
-          <span>Leave Types & Policies ({leaveTypes.length})</span>
+          <BookOpen size={14} />
+          <span>Leave Policies ({leaveTypes.length})</span>
         </button>
       </div>
 
@@ -571,13 +569,13 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                   {loading ? (
                     <tr>
                       <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem' }}>
-                        <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#6366f1' }} />
+                        <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#0284c7' }} />
                         <p>Loading leave applications...</p>
                       </td>
                     </tr>
                   ) : items.length === 0 ? (
                     <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#94a3b8' }}>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                         <Calendar size={36} style={{ margin: '0 auto 0.5rem', opacity: 0.4 }} />
                         <p>No leave requests found matching the current filters.</p>
                       </td>
@@ -587,8 +585,8 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                       <tr key={item.id}>
                         {/* Faculty Info */}
                         <td>
-                          <div style={{ fontWeight: 600, color: '#f8fafc' }}>{item.faculty_name}</div>
-                          <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.faculty_name}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                             ID: {item.employee_id || 'N/A'} • {item.department_name || 'General'}
                           </div>
                         </td>
@@ -607,10 +605,10 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
 
                         {/* Dates & Duration */}
                         <td>
-                          <div style={{ fontWeight: 600, color: '#f1f5f9' }}>
+                          <div style={{ fontWeight: 600, color: '#0f172a' }}>
                             {item.start_date} → {item.end_date}
                           </div>
-                          <div style={{ fontSize: '0.75rem', color: '#38bdf8' }}>
+                          <div style={{ fontSize: '0.75rem', color: '#0284c7' }}>
                             {item.total_days} {item.total_days === 1 ? 'day' : 'days'}
                           </div>
                         </td>
@@ -653,7 +651,7 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                               fontSize: '0.8rem',
-                              color: '#cbd5e1',
+                              color: '#475569',
                             }}
                             title={item.reason}
                           >
@@ -669,7 +667,7 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                                 alignItems: 'center',
                                 gap: '3px',
                                 fontSize: '0.75rem',
-                                color: '#6366f1',
+                                color: '#0284c7',
                                 marginTop: '0.2rem',
                               }}
                             >
@@ -690,10 +688,10 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                         {/* Review Info */}
                         <td>
                           {item.reviewed_by_name ? (
-                            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                               <div>By {item.reviewed_by_name}</div>
                               {item.review_remarks && (
-                                <div style={{ color: '#cbd5e1', fontStyle: 'italic', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.review_remarks}>
+                                <div style={{ color: '#475569', fontStyle: 'italic', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.review_remarks}>
                                   "{item.review_remarks}"
                                 </div>
                               )}
@@ -755,10 +753,10 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
         <div className="panel" style={{ padding: '1.5rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
             <div>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#f8fafc', margin: 0 }}>
+              <h2 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#0f172a', margin: 0 }}>
                 Institutional Leave Policies & Quotas
               </h2>
-              <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: '0.25rem 0 0' }}>
+              <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '0.25rem 0 0' }}>
                 Defined absence categories, annual allowances, paid/unpaid status, and document verification rules.
               </p>
             </div>
@@ -777,8 +775,8 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
               <div
                 key={lt.id}
                 style={{
-                  background: '#0f172a',
-                  border: '1px solid #1e293b',
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
                   borderRadius: '8px',
                   padding: '1.25rem',
                   display: 'flex',
@@ -787,15 +785,15 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 700, fontSize: '1rem', color: '#f8fafc' }}>{lt.name}</span>
+                  <span style={{ fontWeight: 700, fontSize: '1rem', color: '#0f172a' }}>{lt.name}</span>
                   <span className="badge badge-neutral" style={{ fontFamily: 'monospace', fontWeight: 700 }}>
                     {lt.code}
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: '#94a3b8' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: '#64748b' }}>
                   <span>Annual Quota</span>
-                  <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{lt.max_days_per_year} Days / Year</span>
+                  <span style={{ fontWeight: 600, color: '#0f172a' }}>{lt.max_days_per_year} Days / Year</span>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: '#94a3b8' }}>
@@ -828,30 +826,30 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
               </button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 0' }}>
-              <div style={{ background: '#0f172a', padding: '0.85rem', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                <div style={{ fontWeight: 600, color: '#f8fafc' }}>
+              <div style={{ background: '#f8fafc', padding: '0.85rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontWeight: 600, color: '#0f172a' }}>
                   {inspectLeave.faculty_name} ({inspectLeave.leave_type_name})
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                   Leave Duration: <strong>{inspectLeave.start_date}</strong> to <strong>{inspectLeave.end_date}</strong> ({inspectLeave.total_days} days)
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: '0.25rem' }}>
+                <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.25rem' }}>
                   Reason: "{inspectLeave.reason}"
                 </div>
               </div>
 
               <div>
-                <h3 style={{ fontSize: '0.9rem', fontWeight: 600, color: '#f8fafc', marginBottom: '0.5rem' }}>
+                <h3 style={{ fontSize: '0.9rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.5rem' }}>
                   Impacted Lectures During Absence Window ({affectedLectures.length})
                 </h3>
 
                 {loadingAffected ? (
                   <div style={{ textAlign: 'center', padding: '1.5rem' }}>
-                    <RefreshCw size={20} className="spin" style={{ margin: '0 auto', color: '#6366f1' }} />
-                    <p style={{ fontSize: '0.85rem', color: '#94a3b8' }}>Analyzing timetable schedule...</p>
+                    <RefreshCw size={20} className="spin" style={{ margin: '0 auto', color: '#0284c7' }} />
+                    <p style={{ fontSize: '0.85rem', color: '#64748b' }}>Analyzing timetable schedule...</p>
                   </div>
                 ) : affectedLectures.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '1.5rem', background: '#0f172a', borderRadius: '6px', color: '#10b981' }}>
+                  <div style={{ textAlign: 'center', padding: '1.5rem', background: '#ecfdf5', borderRadius: '6px', border: '1px solid #bbf7d0', color: '#059669' }}>
                     <CheckCircle2 size={24} style={{ margin: '0 auto 0.25rem' }} />
                     <p style={{ margin: 0, fontWeight: 500 }}>No scheduled lectures impacted during this period.</p>
                   </div>
@@ -871,8 +869,8 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                         {affectedLectures.map((lec, idx) => (
                           <tr key={idx}>
                             <td>
-                              <div style={{ fontWeight: 600, color: '#f8fafc' }}>{lec.date}</div>
-                              <div style={{ fontSize: '0.7rem', color: '#38bdf8' }}>{lec.day_name}</div>
+                              <div style={{ fontWeight: 600, color: '#0f172a' }}>{lec.date}</div>
+                              <div style={{ fontSize: '0.7rem', color: '#0284c7' }}>{lec.day_name}</div>
                             </td>
                             <td>
                               <div style={{ fontWeight: 600 }}>{lec.subject}</div>
@@ -883,7 +881,7 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
                               <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Room: {lec.room || 'TBD'}</div>
                             </td>
                             <td>
-                              <div style={{ fontWeight: 600, color: '#f1f5f9' }}>
+                              <div style={{ fontWeight: 600, color: '#0f172a' }}>
                                 {lec.start_time} - {lec.end_time}
                               </div>
                             </td>
@@ -944,14 +942,14 @@ export const LeaveManagementPage: React.FC<LeaveManagementPageProps> = ({ onNavi
               </button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 0' }}>
-              <div style={{ background: '#0f172a', padding: '0.85rem', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                <div style={{ fontWeight: 600, color: '#f8fafc' }}>
+              <div style={{ background: '#f8fafc', padding: '0.85rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontWeight: 600, color: '#0f172a' }}>
                   {reviewingItem.faculty_name} ({reviewingItem.leave_type_name})
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                   Period: <strong>{reviewingItem.start_date}</strong> to <strong>{reviewingItem.end_date}</strong> ({reviewingItem.total_days} days)
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: '0.25rem' }}>
+                <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.25rem' }}>
                   Reason: "{reviewingItem.reason}"
                 </div>
               </div>

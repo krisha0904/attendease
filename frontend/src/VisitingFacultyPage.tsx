@@ -378,17 +378,18 @@ export function VisitingFacultyPage({
   ]
 
   return (
-    <div className="admin-page-container">
+    <div className="daily-att-page">
       {/* Page Header */}
-      <div className="admin-page-header">
-        <div className="admin-page-titles">
-          <span className="admin-eyebrow">FACULTY DIRECTORY & PROFILES</span>
-          <h1>Visiting Faculty Management</h1>
-          <p className="admin-page-desc">
-            Complete institutional roster of visiting faculty, credentials, subject mapping, and attendance history.
-          </p>
+      <div className="daily-att-header">
+        <div>
+          <h1>Visiting Faculty</h1>
+          <div className="daily-att-breadcrumb">
+            <span>AttendEase</span>
+            <span>&rsaquo;</span>
+            <strong>Visiting Faculty</strong>
+          </div>
         </div>
-        <div className="admin-header-actions">
+        <div className="daily-att-toolbar-right">
           <button
             type="button"
             className="button button-primary"
@@ -511,14 +512,13 @@ export function VisitingFacultyPage({
       </div>
 
       {/* Faculty Table */}
-      <div className="panel admin-table-panel">
+      <div className="daily-att-card">
         <div className="table-scroll">
           <table className="admin-data-table">
             <thead>
               <tr>
                 <th>Faculty</th>
                 <th>Department</th>
-                <th>Specialisation</th>
                 <th>Contact Details</th>
                 <th>Biometrics</th>
                 <th>Account Status</th>
@@ -528,14 +528,14 @@ export function VisitingFacultyPage({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-8 muted">
+                  <td colSpan={6} className="text-center py-8 muted">
                     <RefreshCw className="admin-spin inline-block mr-2" size={16} />
                     Loading visiting faculty...
                   </td>
                 </tr>
               ) : facultyList.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-10 muted">
+                  <td colSpan={6} className="text-center py-10 muted">
                     <Users size={32} className="mx-auto mb-2 text-muted" />
                     <strong>No faculty records found matching your filters.</strong>
                     <div className="mt-2">
@@ -561,16 +561,6 @@ export function VisitingFacultyPage({
                     </td>
                     <td>
                       <span className="dept-tag">{f.department_name || 'Unassigned'}</span>
-                    </td>
-                    <td>
-                      <div>{f.specialization || 'General'}</div>
-                      <small className="muted">
-                        {f.qualification || 'Bachelor’s / Standard'}
-                        {f.experience_years ? ` · ${f.experience_years} yrs` : ''} ·{' '}
-                        <strong style={{ color: '#0369a1' }}>
-                          ₹{(f.rate_per_lecture ?? estimateRateFromQualification(f.qualification, f.experience_years)).toLocaleString()}/lec
-                        </strong>
-                      </small>
                     </td>
                     <td>
                       <div className="contact-meta">

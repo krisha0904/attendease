@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, CalendarCheck, CheckCircle2,
   Clock, Clock3, Copy, DoorOpen, Download, Edit3, FileSpreadsheet,
-  LayoutGrid, List, Plus, Power, RefreshCw, School, Search, ShieldAlert,
+  LayoutGrid, List, Plus, Power, RefreshCw, Search, ShieldAlert,
   Trash2, UploadCloud, UserCheck, UserPlus, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
@@ -767,18 +767,9 @@ export function LectureTimetablePage() {
               ])
               setShowBulkModal(true)
             }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              background: '#f0f9ff',
-              borderColor: '#0284c7',
-              color: '#0369a1',
-              fontWeight: 600,
-            }}
           >
             <FileSpreadsheet size={15} />
-            <span>Semester Schedule Planner (Bulk Import)</span>
+            <span>Bulk Import</span>
           </button>
 
           <button
@@ -811,62 +802,29 @@ export function LectureTimetablePage() {
           <div className="admin-kpi-content">
             <span className="admin-kpi-label">Weekly Lectures</span>
             <span className="admin-kpi-value">{summary.total_lectures}</span>
-            <span className="admin-kpi-note">Active Master Sessions</span>
-          </div>
-        </div>
-
-        <div className="admin-kpi-card kpi-border-green">
-          <div className="admin-kpi-icon-wrap bg-green-subtle text-green">
-            <CalendarCheck size={18} />
-          </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Today's Lectures</span>
-            <span className="admin-kpi-value text-green">{summary.today_lectures}</span>
-            <span className="admin-kpi-note">Scheduled for today</span>
-          </div>
-        </div>
-
-        <div className="admin-kpi-card kpi-border-amber">
-          <div className="admin-kpi-icon-wrap bg-amber-subtle text-amber">
-            <Users size={18} />
-          </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Assigned Faculty</span>
-            <span className="admin-kpi-value text-amber">{summary.assigned_faculty_count}</span>
-            <span className="admin-kpi-note">Teaching this week</span>
+            <span className="admin-kpi-note">Active master sessions</span>
           </div>
         </div>
 
         <div className="admin-kpi-card">
-          <div className="admin-kpi-icon-wrap bg-indigo-subtle text-indigo">
-            <School size={18} />
+          <div className="admin-kpi-icon-wrap">
+            <CalendarCheck size={18} />
           </div>
           <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Allocated Rooms</span>
-            <span className="admin-kpi-value text-indigo">{summary.classrooms_allocated}</span>
-            <span className="admin-kpi-note">Campus Classrooms</span>
+            <span className="admin-kpi-label">Today's Lectures</span>
+            <span className="admin-kpi-value">{summary.today_lectures}</span>
+            <span className="admin-kpi-note">Scheduled for today</span>
           </div>
         </div>
 
-        <div className="admin-kpi-card kpi-border-purple">
-          <div className="admin-kpi-icon-wrap bg-purple-subtle text-purple">
-            <UserCheck size={18} />
+        <div className="admin-kpi-card">
+          <div className="admin-kpi-icon-wrap">
+            <Users size={18} />
           </div>
           <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Substitute Sessions</span>
-            <span className="admin-kpi-value text-purple">{summary.substitute_count}</span>
-            <span className="admin-kpi-note">Active substitutions</span>
-          </div>
-        </div>
-
-        <div className="admin-kpi-card kpi-border-red">
-          <div className="admin-kpi-icon-wrap bg-red-subtle text-red">
-            <AlertCircle size={18} />
-          </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Cancelled</span>
-            <span className="admin-kpi-value text-red">{summary.cancelled_count}</span>
-            <span className="admin-kpi-note">Cancelled lectures</span>
+            <span className="admin-kpi-label">Assigned Faculty</span>
+            <span className="admin-kpi-value">{summary.assigned_faculty_count}</span>
+            <span className="admin-kpi-note">Teaching this week</span>
           </div>
         </div>
       </div>

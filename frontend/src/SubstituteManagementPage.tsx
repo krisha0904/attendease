@@ -368,13 +368,13 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
+          <div className="stat-icon-wrapper" style={{ background: 'rgba(2, 132, 199, 0.1)', color: '#0284c7' }}>
             <Calendar size={22} />
           </div>
           <div className="stat-content">
             <span className="stat-label">Total Contingencies</span>
             <span className="stat-value">{kpis.total_substitutions}</span>
-            <span className="stat-note" style={{ color: '#6366f1' }}>Historical Replacements</span>
+            <span className="stat-note" style={{ color: '#0284c7' }}>Historical Replacements</span>
           </div>
         </div>
       </div>
@@ -468,13 +468,13 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
               {loading ? (
                 <tr>
                   <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem' }}>
-                    <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#6366f1' }} />
+                    <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#0284c7' }} />
                     <p>Loading contingency assignments...</p>
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#94a3b8' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                     <UserCheck size={36} style={{ margin: '0 auto 0.5rem', opacity: 0.4 }} />
                     <p>No substitute assignments found matching criteria.</p>
                   </td>
@@ -484,34 +484,34 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
                   <tr key={item.id}>
                     {/* Lecture & Subject */}
                     <td>
-                      <div style={{ fontWeight: 600, color: '#f8fafc' }}>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>
                         {item.lecture?.subject || 'Lecture'}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                         {item.lecture?.course_name || 'N/A'} • Room: {item.lecture?.room || 'TBD'}
                       </div>
                     </td>
 
                     {/* Schedule & Date */}
                     <td>
-                      <div style={{ fontWeight: 600, color: '#f1f5f9' }}>{item.lecture_date}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#38bdf8' }}>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.lecture_date}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#0284c7' }}>
                         {item.lecture?.day_name} {item.lecture?.start_time} - {item.lecture?.end_time}
                       </div>
                     </td>
 
                     {/* Original Faculty */}
                     <td>
-                      <div style={{ fontWeight: 500, color: '#cbd5e1' }}>{item.original_faculty_name}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                      <div style={{ fontWeight: 500, color: '#475569' }}>{item.original_faculty_name}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                         {item.original_employee_id || 'N/A'} • {item.original_department || 'General'}
                       </div>
                     </td>
 
                     {/* Substitute Faculty */}
                     <td>
-                      <div style={{ fontWeight: 600, color: '#38bdf8' }}>{item.substitute_faculty_name}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                      <div style={{ fontWeight: 600, color: '#0284c7' }}>{item.substitute_faculty_name}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                         {item.substitute_employee_id || 'N/A'} • {item.substitute_department || 'General'}
                       </div>
                     </td>
@@ -634,7 +634,7 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
                       Eligible Substitute Candidates ({candidates.filter((c) => c.is_eligible).length} available)
                     </label>
                     {loadingCandidates && (
-                      <span style={{ fontSize: '0.75rem', color: '#6366f1' }}>Checking timetable & absence conflicts...</span>
+                      <span style={{ fontSize: '0.75rem', color: '#0284c7' }}>Checking timetable & absence conflicts...</span>
                     )}
                   </div>
 
@@ -642,17 +642,17 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
                     style={{
                       maxHeight: '220px',
                       overflowY: 'auto',
-                      border: '1px solid #1e293b',
+                      border: '1px solid #e2e8f0',
                       borderRadius: '8px',
                       padding: '0.5rem',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '0.4rem',
-                      background: '#0f172a',
+                      background: '#f8fafc',
                     }}
                   >
                     {candidates.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '1.5rem', color: '#94a3b8', fontSize: '0.85rem' }}>
+                      <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b', fontSize: '0.85rem' }}>
                         {selectedLectureId ? 'No candidates discovered' : 'Select a lecture above to find eligible faculty'}
                       </div>
                     ) : (
@@ -668,23 +668,23 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
                             justifyContent: 'space-between',
                             padding: '0.6rem 0.75rem',
                             borderRadius: '6px',
-                            background: chosenSubId === cand.faculty_id ? 'rgba(99, 102, 241, 0.15)' : '#1e293b',
+                            background: chosenSubId === cand.faculty_id ? '#f0f9ff' : '#ffffff',
                             border: `1px solid ${
                               chosenSubId === cand.faculty_id
-                                ? '#6366f1'
+                                ? '#0284c7'
                                 : cand.is_eligible
-                                ? 'transparent'
-                                : 'rgba(239, 68, 68, 0.2)'
+                                ? '#e2e8f0'
+                                : '#fecaca'
                             }`,
                             opacity: cand.is_eligible ? 1 : 0.6,
                             cursor: cand.is_eligible ? 'pointer' : 'not-allowed',
                           }}
                         >
                           <div>
-                            <div style={{ fontWeight: 600, color: '#f8fafc', fontSize: '0.85rem' }}>
+                            <div style={{ fontWeight: 600, color: '#0f172a', fontSize: '0.85rem' }}>
                               {cand.full_name}
                             </div>
-                            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                            <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                               {cand.employee_id} • {cand.department_name}
                             </div>
                             {cand.conflict_reason && (
@@ -707,7 +707,7 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
                                 Ineligible
                               </span>
                             )}
-                            {chosenSubId === cand.faculty_id && <Check size={16} color="#6366f1" />}
+                            {chosenSubId === cand.faculty_id && <Check size={16} color="#0284c7" />}
                           </div>
                         </div>
                       ))
@@ -762,9 +762,9 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
               </button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 0' }}>
-              <div style={{ background: '#0f172a', padding: '0.85rem', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                <div style={{ fontWeight: 600, color: '#f8fafc' }}>{reviewingSub.lecture?.subject}</div>
-                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+              <div style={{ background: '#f8fafc', padding: '0.85rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontWeight: 600, color: '#0f172a' }}>{reviewingSub.lecture?.subject}</div>
+                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                   Date: {reviewingSub.lecture_date} • Substitute: <strong>{reviewingSub.substitute_faculty_name}</strong>
                 </div>
               </div>

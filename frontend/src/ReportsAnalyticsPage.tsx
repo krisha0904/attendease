@@ -553,17 +553,13 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
   const voucherSelectedFac = facultyMembers.find((f) => f.id === voucherTargetFacultyId)
 
   return (
-    <div className="admin-page-container" style={{ width: '100%', maxWidth: '100%', padding: '24px 32px' }}>
+    <div className="admin-page-container">
       {/* Page Header */}
-      <div className="admin-page-header flex items-center justify-between flex-wrap gap-4" style={{ marginBottom: '18px' }}>
+      <div className="admin-page-header flex items-center justify-between flex-wrap gap-4" style={{ marginBottom: '16px' }}>
         <div>
-          <span className="admin-page-eyebrow" style={{ color: '#64748b', fontSize: '11px', fontWeight: 700, letterSpacing: '0.6px' }}>
-            ACADEMIC PAYROLL & COMPLIANCE AUDIT
-          </span>
-          <h1 className="admin-page-title" style={{ fontSize: '24px', fontWeight: 800, color: '#0f172a', margin: '3px 0' }}>
-            Attendance & Payroll Audit Report
-          </h1>
-          <p className="admin-page-description" style={{ fontSize: '12.5px', color: '#64748b', margin: 0 }}>
+          <span className="admin-page-eyebrow">ACADEMIC PAYROLL & COMPLIANCE AUDIT</span>
+          <h1 className="admin-page-title">Attendance & Payroll Audit Report</h1>
+          <p className="admin-page-description">
             Audit visiting faculty biometric punches, verify lecture attendance logs, calculate automated remuneration payouts, and generate official vouchers.
           </p>
         </div>
@@ -588,7 +584,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
             title="Generate formatted monthly remuneration voucher for official sign-off"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px', fontWeight: 700 }}
           >
-            <Printer size={15} style={{ color: '#2563eb' }} />
+            <Printer size={15} style={{ color: '#0284c7' }} />
             <span>Download PDF Voucher</span>
           </button>
 
@@ -655,53 +651,32 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
       )}
 
       {/* Tabs Bar */}
-      <div style={{ display: 'flex', gap: '6px', marginBottom: '16px', borderBottom: '1px solid #e2e8f0' }}>
+      <div className="daily-att-pill-tabs" style={{ marginBottom: '16px' }}>
         <button
           type="button"
-          className={`button ${activeTab === 'audit' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'audit' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('audit')}
-          style={{
-            borderRadius: '8px 8px 0 0',
-            padding: '9px 18px',
-            fontSize: '13px',
-            fontWeight: 800,
-            borderBottom: activeTab === 'audit' ? '2px solid #0284c7' : 'none',
-          }}
         >
-          <ShieldCheck size={16} style={{ marginRight: '6px' }} />
-          <span>Attendance & Payroll Audit ({auditSessions.length})</span>
+          <ShieldCheck size={14} />
+          <span>Audit & Payroll ({auditSessions.length})</span>
         </button>
 
         <button
           type="button"
-          className={`button ${activeTab === 'honorarium' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'honorarium' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('honorarium')}
-          style={{
-            borderRadius: '8px 8px 0 0',
-            padding: '9px 18px',
-            fontSize: '13px',
-            fontWeight: 800,
-            borderBottom: activeTab === 'honorarium' ? '2px solid #0284c7' : 'none',
-          }}
         >
-          <CreditCard size={16} style={{ marginRight: '6px' }} />
-          <span>Monthly Honorarium Summary ({honorariumItems.length})</span>
+          <CreditCard size={14} />
+          <span>Monthly Honorarium ({honorariumItems.length})</span>
         </button>
 
         <button
           type="button"
-          className={`button ${activeTab === 'rates' ? 'button-primary' : 'button-ghost'}`}
+          className={`daily-att-pill-tab ${activeTab === 'rates' ? 'is-active' : ''}`}
           onClick={() => setActiveTab('rates')}
-          style={{
-            borderRadius: '8px 8px 0 0',
-            padding: '9px 18px',
-            fontSize: '13px',
-            fontWeight: 800,
-            borderBottom: activeTab === 'rates' ? '2px solid #0284c7' : 'none',
-          }}
         >
-          <Settings size={16} style={{ marginRight: '6px' }} />
-          <span>Remuneration Rate Policies ({rates.length})</span>
+          <Settings size={14} />
+          <span>Payment Rates ({rates.length})</span>
         </button>
       </div>
 

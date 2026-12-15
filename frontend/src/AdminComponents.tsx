@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Activity, BarChart3, Bell, Building2, Calendar, CalendarDays,
+  Activity, BarChart3, Bell, Building2, CalendarDays,
   ChevronDown, ChevronRight, ClipboardCheck,
   FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
   Search, Settings, Users
 } from 'lucide-react'
-import { fetchJson } from './api'
 
 export type NavItem = {
   key: string
@@ -51,10 +50,9 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     items: [
       {
         key: 'departments',
-        label: 'Departments & Subjects',
+        label: 'Department Management',
         icon: Building2,
-        matchKeys: ['courses_subjects'],
-        keywords: ['department', 'course', 'subject'],
+        keywords: ['department', 'computer science', 'cse'],
       },
       {
         key: 'timetable',
@@ -279,17 +277,7 @@ export function AdminTopBar({
 }: AdminTopBarProps) {
   const [quickQuery, setQuickQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
-  const [activeAyName, setActiveAyName] = useState('AY 2025-2026')
   const searchWrapRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    fetchJson<Array<{ name: string; is_current: boolean }>>('/admin/academic/academic-years')
-      .then((years) => {
-        const cur = (years || []).find((y) => y.is_current) || years?.[0]
-        if (cur?.name) setActiveAyName(cur.name.replace(/^Academic Year\s+/i, 'AY '))
-      })
-      .catch(() => {})
-  }, [])
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -388,17 +376,6 @@ export function AdminTopBar({
       </div>
 
       <div className="admin-topbar-right">
-        <button
-          type="button"
-          className="admin-ay-badge"
-          onClick={() => onSelectPage('academic_years')}
-          title="Manage Academic Cycles"
-          style={{ border: '1px solid #bae6fd', cursor: 'pointer' }}
-        >
-          <Calendar size={13} />
-          <span>{activeAyName}</span>
-        </button>
-
         <button
           type="button"
           className="admin-icon-btn notification-btn"

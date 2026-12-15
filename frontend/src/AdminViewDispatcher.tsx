@@ -3,7 +3,6 @@ import { AdminDashboardPage } from './AdminDashboardPage'
 import { VisitingFacultyPage } from './VisitingFacultyPage'
 import { FaceRegistrationPage } from './FaceRegistrationPage'
 import { DepartmentManagementPage } from './DepartmentManagementPage'
-import { CourseSubjectManagementPage } from './CourseSubjectManagementPage'
 import { AcademicYearPage } from './AcademicYearPage'
 import { LectureTimetablePage } from './LectureTimetablePage'
 import { ClassroomManagementPage } from './ClassroomManagementPage'
@@ -86,41 +85,32 @@ const FACULTY_TABS: WorkspaceTab[] = [
   { key: 'availability', label: 'Faculty Availability' },
 ]
 
-const DEPARTMENT_TABS: WorkspaceTab[] = [
-  { key: 'departments', label: 'Departments' },
-  { key: 'courses_subjects', label: 'Courses & Subjects' },
-]
-
 const TIMETABLE_TABS: WorkspaceTab[] = [
   { key: 'timetable', label: 'Lecture Timetable' },
-  { key: 'classrooms', label: 'Classrooms' },
-  { key: 'academic_years', label: 'Academic Years' },
   { key: 'holidays', label: 'Holidays' },
 ]
 
 const ATTENDANCE_TABS: WorkspaceTab[] = [
-  { key: 'attendance', label: 'Attendance Records' },
+  { key: 'attendance', label: 'Daily Attendance' },
   { key: 'attendance_corrections', label: 'Corrections' },
   { key: 'additional_lectures', label: 'Additional Lectures' },
-  { key: 'substitute_faculty', label: 'Substitute Faculty' },
+  { key: 'substitute_faculty', label: 'Substitutes' },
 ]
 
 const REPORTS_TABS: WorkspaceTab[] = [
   {
     key: 'reports',
-    label: 'Attendance Audit & Payroll',
-    matchKeys: ['attendance_audit', 'attendance_reports', 'attendance_report'],
+    label: 'Reports & Payroll',
+    matchKeys: ['attendance_audit', 'attendance_reports', 'attendance_report', 'workload_payment'],
   },
-  { key: 'workload_payment', label: 'Workload & Honorarium' },
   { key: 'export_reports', label: 'Import & Export', matchKeys: ['import_export'] },
 ]
 
 const SETTINGS_TABS: WorkspaceTab[] = [
   { key: 'institution_settings', label: 'Institution Settings' },
   { key: 'backup_restore', label: 'Backup & Restore' },
-  { key: 'roles_permissions', label: 'Roles & Permissions' },
-  { key: 'audit_logs', label: 'Audit Logs' },
-  { key: 'login_monitoring', label: 'Login Monitoring' },
+  { key: 'roles_permissions', label: 'Roles' },
+  { key: 'audit_logs', label: 'Audit Logs', matchKeys: ['login_monitoring'] },
 ]
 
 export function AdminViewDispatcher({
@@ -151,18 +141,8 @@ export function AdminViewDispatcher({
       return <FaceRegistrationPage />
 
     case 'departments':
-      return (
-        <AdminWorkspaceShell tabs={DEPARTMENT_TABS} currentPage={page} onNavigate={onNavigate}>
-          <DepartmentManagementPage />
-        </AdminWorkspaceShell>
-      )
-
     case 'courses_subjects':
-      return (
-        <AdminWorkspaceShell tabs={DEPARTMENT_TABS} currentPage={page} onNavigate={onNavigate}>
-          <CourseSubjectManagementPage />
-        </AdminWorkspaceShell>
-      )
+      return <DepartmentManagementPage />
 
     case 'timetable':
       return (
@@ -195,7 +175,7 @@ export function AdminViewDispatcher({
     case 'attendance':
       return (
         <AdminWorkspaceShell tabs={ATTENDANCE_TABS} currentPage={page} onNavigate={onNavigate}>
-          <DailyAttendanceModule mode="admin" user={_user} />
+          <DailyAttendanceModule mode="admin" user={_user} embedded />
         </AdminWorkspaceShell>
       )
 

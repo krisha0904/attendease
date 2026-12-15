@@ -2995,6 +2995,7 @@ def create_app() -> FastAPI:
             .filter(
                 models.User.college_id == user.college_id,
                 models.User.is_active.is_(True),
+                models.User.role.in_((models.UserRole.FACULTY, models.UserRole.STAFF)),
             )
             .order_by(models.User.full_name)
             .all()
@@ -3853,9 +3854,12 @@ def create_app() -> FastAPI:
         base_query = db.query(models.User).filter(
             models.User.college_id == admin.college_id,
             models.User.role == models.UserRole.FACULTY,
+            models.User.is_active.is_(True),
         )
         if admin.role == models.UserRole.HOD:
             base_query = base_query.filter(models.User.department_id == admin.department_id)
+        elif department_id:
+            base_query = base_query.filter(models.User.department_id == department_id)
 
         all_faculty = base_query.all()
         total_faculty = len(all_faculty)
@@ -3866,8 +3870,6 @@ def create_app() -> FastAPI:
         not_enrolled_count = sum(1 for u in all_faculty if u.face_enrollment_status in (models.BiometricStatus.NOT_ENROLLED, models.BiometricStatus.REVOKED) or u.face_enrollment_status is None)
 
         query = base_query
-        if department_id:
-            query = query.filter(models.User.department_id == department_id)
         if search:
             s = f"%{search.strip().lower()}%"
             query = query.filter(
@@ -10477,6 +10479,85 @@ def create_app() -> FastAPI:
 
         upcoming_lectures = [lec for lec in today_lectures_list if lec["is_upcoming"]][:5]
 
+        # 11b. Master Timetable (Day-Wise Mon-Sat) & Next Lecture Spotlight
+        day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        master_q = db.query(models.WeeklyLecture).filter(
+            models.WeeklyLecture.college_id == admin.college_id,
+            models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
+        )
+        if admin.role == models.UserRole.HOD and admin.department_id:
+            master_q = master_q.filter(models.WeeklyLecture.department_id == admin.department_id)
+        master_rows = master_q.order_by(models.WeeklyLecture.day_of_week.asc(), models.WeeklyLecture.start_time.asc()).all()
+
+        fac_cache = {u.id: u for u in all_faculty}
+        master_timetable = []
+        for w in master_rows:
+            if w.lecture_date is not None and w.lecture_date < today:
+                continue
+            fid = w.substitute_faculty_id or w.user_id
+            fac = fac_cache.get(fid)
+            if fac is None and fid:
+                fac = db.query(models.User).filter(models.User.id == fid).first()
+                if fac:
+                    fac_cache[fid] = fac
+            s_str = w.start_time.strftime("%H:%M") if hasattr(w.start_time, "strftime") else str(w.start_time)[:5]
+            e_str = w.end_time.strftime("%H:%M") if hasattr(w.end_time, "strftime") else str(w.end_time)[:5]
+            is_today_slot = w.day_of_week == today_weekday
+            slot_status = "scheduled"
+            if is_today_slot:
+                if w.id in done_weekly_ids:
+                    slot_status = "completed"
+                elif w.start_time and w.end_time and w.start_time <= now_time <= w.end_time:
+                    slot_status = "in_progress"
+                elif w.start_time and w.start_time > now_time:
+                    slot_status = "upcoming"
+                else:
+                    slot_status = "elapsed"
+            master_timetable.append({
+                "id": w.id,
+                "day_of_week": w.day_of_week,
+                "day_name": day_names[w.day_of_week] if 0 <= w.day_of_week < 7 else "Day",
+                "subject": w.subject,
+                "course_name": w.course_name,
+                "faculty_name": fac.full_name if fac else "Unassigned",
+                "employee_id": fac.employee_id if fac else "",
+                "room": w.room or "—",
+                "start_time": s_str,
+                "end_time": e_str,
+                "status": slot_status,
+                "is_today": is_today_slot,
+            })
+
+        next_lecture = None
+        if upcoming_lectures:
+            nl = upcoming_lectures[0]
+            next_lecture = {
+                "subject": nl["subject"],
+                "faculty_name": nl["faculty_name"],
+                "room": nl["room"] or "—",
+                "start_time": str(nl["start_time"])[:5],
+                "end_time": str(nl["end_time"])[:5],
+                "day_name": day_names[today_weekday],
+                "is_today": True,
+            }
+        else:
+            for offset in range(1, 7):
+                next_wd = (today_weekday + offset) % 7
+                cand = [m for m in master_timetable if m["day_of_week"] == next_wd]
+                if cand:
+                    nl = cand[0]
+                    next_lecture = {
+                        "subject": nl["subject"],
+                        "faculty_name": nl["faculty_name"],
+                        "room": nl["room"],
+                        "start_time": nl["start_time"],
+                        "end_time": nl["end_time"],
+                        "day_name": nl["day_name"],
+                        "is_today": False,
+                    }
+                    break
+
         # 12. Recent Attendance Activity (Latest 8)
         recent_activity = []
         recent_punches_q = db.query(models.AttendanceRecord).filter(
@@ -10592,6 +10673,8 @@ def create_app() -> FastAPI:
             "feeds": {
                 "today_lectures": today_lectures_list,
                 "upcoming_lectures": upcoming_lectures,
+                "next_lecture": next_lecture,
+                "master_timetable": master_timetable,
                 "recent_activity": recent_activity,
                 "recent_registrations": recent_registrations,
                 "recent_admin_activities": admin_activities,

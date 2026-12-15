@@ -363,13 +363,13 @@ export const AvailabilityManagementPage: React.FC = () => {
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.1)', color: '#6366f1' }}>
+          <div className="stat-icon-wrapper" style={{ background: 'rgba(2, 132, 199, 0.1)', color: '#0284c7' }}>
             <User size={22} />
           </div>
           <div className="stat-content">
             <span className="stat-label">Faculty Covered</span>
             <span className="stat-value">{kpis.faculty_covered}</span>
-            <span className="stat-note" style={{ color: '#6366f1' }}>With Approved Availability</span>
+            <span className="stat-note" style={{ color: '#0284c7' }}>With Approved Availability</span>
           </div>
         </div>
       </div>
@@ -448,23 +448,21 @@ export const AvailabilityManagementPage: React.FC = () => {
           </div>
 
           {/* View Mode Toggle */}
-          <div style={{ display: 'flex', background: '#0f172a', padding: '3px', borderRadius: '8px', border: '1px solid #1e293b' }}>
+          <div className="daily-att-pill-tabs">
             <button
               type="button"
-              className={`button ${viewMode === 'table' ? 'button-primary' : 'button-ghost'}`}
+              className={`daily-att-pill-tab ${viewMode === 'table' ? 'is-active' : ''}`}
               onClick={() => setViewMode('table')}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
             >
-              <Filter size={14} style={{ marginRight: '4px' }} />
+              <Filter size={14} />
               <span>Table List</span>
             </button>
             <button
               type="button"
-              className={`button ${viewMode === 'matrix' ? 'button-primary' : 'button-ghost'}`}
+              className={`daily-att-pill-tab ${viewMode === 'matrix' ? 'is-active' : ''}`}
               onClick={() => setViewMode('matrix')}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
             >
-              <Calendar size={14} style={{ marginRight: '4px' }} />
+              <Calendar size={14} />
               <span>Weekly Grid</span>
             </button>
           </div>
@@ -493,13 +491,13 @@ export const AvailabilityManagementPage: React.FC = () => {
                 {loading ? (
                   <tr>
                     <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem' }}>
-                      <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#6366f1' }} />
+                      <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem', color: '#0284c7' }} />
                       <p>Loading faculty availability windows...</p>
                     </td>
                   </tr>
                 ) : items.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#94a3b8' }}>
+                    <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
                       <Calendar size={36} style={{ margin: '0 auto 0.5rem', opacity: 0.4 }} />
                       <p>No availability windows found matching the current filters.</p>
                     </td>
@@ -509,8 +507,8 @@ export const AvailabilityManagementPage: React.FC = () => {
                     <tr key={item.id}>
                       {/* Faculty info */}
                       <td>
-                        <div style={{ fontWeight: 600, color: '#f8fafc' }}>{item.faculty_name}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.faculty_name}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
                           ID: {item.employee_id || 'N/A'} • {item.faculty_email}
                         </div>
                       </td>
@@ -524,14 +522,14 @@ export const AvailabilityManagementPage: React.FC = () => {
 
                       {/* Day of Week */}
                       <td>
-                        <span style={{ fontWeight: 500, color: '#38bdf8' }}>{item.day_name}</span>
+                        <span style={{ fontWeight: 500, color: '#0284c7' }}>{item.day_name}</span>
                       </td>
 
                       {/* Time Slot */}
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                          <Clock size={13} style={{ color: '#94a3b8' }} />
-                          <span style={{ fontWeight: 600, color: '#f1f5f9' }}>
+                          <Clock size={13} style={{ color: '#64748b' }} />
+                          <span style={{ fontWeight: 600, color: '#0f172a' }}>
                             {item.start_time} - {item.end_time}
                           </span>
                         </div>
@@ -565,13 +563,13 @@ export const AvailabilityManagementPage: React.FC = () => {
 
                       {/* Notes / Remarks */}
                       <td>
-                        <div style={{ maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.8rem', color: '#cbd5e1' }} title={item.admin_remarks || item.notes || ''}>
+                        <div style={{ maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.8rem', color: '#475569' }} title={item.admin_remarks || item.notes || ''}>
                           {item.admin_remarks ? (
-                            <span><strong style={{ color: '#94a3b8' }}>Admin:</strong> {item.admin_remarks}</span>
+                            <span><strong style={{ color: '#64748b' }}>Admin:</strong> {item.admin_remarks}</span>
                           ) : item.notes ? (
-                            <span><strong style={{ color: '#94a3b8' }}>Note:</strong> {item.notes}</span>
+                            <span><strong style={{ color: '#64748b' }}>Note:</strong> {item.notes}</span>
                           ) : (
-                            <span style={{ color: '#64748b' }}>None</span>
+                            <span style={{ color: '#94a3b8' }}>None</span>
                           )}
                         </div>
                       </td>
@@ -637,8 +635,8 @@ export const AvailabilityManagementPage: React.FC = () => {
             const dayItems = items.filter((it) => it.day_of_week === day.index)
             return (
               <div key={day.index} className="panel" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #1e293b', paddingBottom: '0.5rem' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#f8fafc' }}>{day.name}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>{day.name}</div>
                   <span className="badge badge-neutral" style={{ fontSize: '0.7rem' }}>
                     {dayItems.length} {dayItems.length === 1 ? 'slot' : 'slots'}
                   </span>
@@ -674,7 +672,7 @@ export const AvailabilityManagementPage: React.FC = () => {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                          <span style={{ fontWeight: 600, fontSize: '0.85rem', color: '#f1f5f9' }}>
+                          <span style={{ fontWeight: 600, fontSize: '0.85rem', color: '#0f172a' }}>
                             {slot.faculty_name}
                           </span>
                           <span
@@ -690,7 +688,7 @@ export const AvailabilityManagementPage: React.FC = () => {
                             {slot.status}
                           </span>
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#94a3b8' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#64748b' }}>
                           <span>{slot.start_time} - {slot.end_time}</span>
                           <span style={{ color: slot.is_available ? '#10b981' : '#ef4444' }}>
                             {slot.is_available ? 'Available' : 'Blackout'}
@@ -719,24 +717,24 @@ export const AvailabilityManagementPage: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 0' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', textTransform: 'uppercase' }}>Faculty</span>
-                  <div style={{ fontWeight: 600, color: '#f8fafc' }}>{inspectItem.faculty_name}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{inspectItem.employee_id}</div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>Faculty</span>
+                  <div style={{ fontWeight: 600, color: '#0f172a' }}>{inspectItem.faculty_name}</div>
+                  <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{inspectItem.employee_id}</div>
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', textTransform: 'uppercase' }}>Department</span>
-                  <div style={{ fontWeight: 600, color: '#f8fafc' }}>{inspectItem.department_name || 'General'}</div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>Department</span>
+                  <div style={{ fontWeight: 600, color: '#0f172a' }}>{inspectItem.department_name || 'General'}</div>
                 </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                 <div>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', textTransform: 'uppercase' }}>Day of Week</span>
-                  <div style={{ fontWeight: 600, color: '#38bdf8' }}>{inspectItem.day_name}</div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>Day of Week</span>
+                  <div style={{ fontWeight: 600, color: '#0284c7' }}>{inspectItem.day_name}</div>
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', textTransform: 'uppercase' }}>Time Slot</span>
-                  <div style={{ fontWeight: 600, color: '#f8fafc' }}>{inspectItem.start_time} - {inspectItem.end_time}</div>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', textTransform: 'uppercase' }}>Time Slot</span>
+                  <div style={{ fontWeight: 600, color: '#0f172a' }}>{inspectItem.start_time} - {inspectItem.end_time}</div>
                 </div>
               </div>
 
@@ -762,18 +760,18 @@ export const AvailabilityManagementPage: React.FC = () => {
               </div>
 
               {inspectItem.notes && (
-                <div style={{ background: '#0f172a', padding: '0.75rem', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'block', marginBottom: '0.25rem' }}>Faculty Note</span>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#e2e8f0' }}>{inspectItem.notes}</p>
+                <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '0.25rem' }}>Faculty Note</span>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155' }}>{inspectItem.notes}</p>
                 </div>
               )}
 
               {inspectItem.reviewed_by_name && (
-                <div style={{ background: '#0f172a', padding: '0.75rem', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8', display: 'block', marginBottom: '0.25rem' }}>
+                <div style={{ background: '#f8fafc', padding: '0.75rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '0.25rem' }}>
                     Reviewed by {inspectItem.reviewed_by_name} {inspectItem.reviewed_at ? `on ${new Date(inspectItem.reviewed_at).toLocaleDateString()}` : ''}
                   </span>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#e2e8f0' }}>{inspectItem.admin_remarks || 'No remarks provided.'}</p>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155' }}>{inspectItem.admin_remarks || 'No remarks provided.'}</p>
                 </div>
               )}
             </div>
@@ -812,13 +810,13 @@ export const AvailabilityManagementPage: React.FC = () => {
               </button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem 0' }}>
-              <div style={{ background: '#0f172a', padding: '0.85rem', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                <div style={{ fontWeight: 600, color: '#f8fafc', marginBottom: '0.25rem' }}>{reviewingItem.faculty_name}</div>
-                <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+              <div style={{ background: '#f8fafc', padding: '0.85rem', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                <div style={{ fontWeight: 600, color: '#0f172a', marginBottom: '0.25rem' }}>{reviewingItem.faculty_name}</div>
+                <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                   Slot: <strong>{reviewingItem.day_name}</strong> {reviewingItem.start_time} - {reviewingItem.end_time} ({reviewingItem.is_available ? 'Available' : 'Blackout'})
                 </div>
                 {reviewingItem.notes && (
-                  <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: '0.5rem', fontStyle: 'italic' }}>
+                  <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.5rem', fontStyle: 'italic' }}>
                     "{reviewingItem.notes}"
                   </div>
                 )}
@@ -907,7 +905,7 @@ export const AvailabilityManagementPage: React.FC = () => {
                 ) : (
                   <div>
                     <label className="form-label">Faculty Member</label>
-                    <div style={{ fontWeight: 600, color: '#f8fafc' }}>{editingItem.faculty_name}</div>
+                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{editingItem.faculty_name}</div>
                   </div>
                 )}
 

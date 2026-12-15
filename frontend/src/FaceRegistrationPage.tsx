@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  Eye, Fingerprint, History, Info, RefreshCw, RotateCcw,
+  Eye, Fingerprint, History, RefreshCw, RotateCcw,
   Search, Shield, ShieldAlert, ShieldCheck, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
@@ -351,38 +351,31 @@ export function FaceRegistrationPage() {
   }
 
   return (
-    <div className="admin-page-container">
-      {/* Page Header */}
-      <div className="admin-page-header">
-        <div className="admin-page-titles">
-          <span className="admin-eyebrow">Biometric Security & Access Control</span>
-          <h1>Face Registration Management</h1>
-          <p className="admin-page-desc">
-            Review facial enrollment templates, verify anti-spoofing and liveness scores, and manage biometric access.
-          </p>
+    <div className="daily-att-page">
+      {/* Page Header matching User Side */}
+      <div className="daily-att-header">
+        <div>
+          <h1>Face Registration</h1>
+          <div className="daily-att-breadcrumb">
+            <span>AttendEase</span>
+            <span>&rsaquo;</span>
+            <strong>Face Registration</strong>
+          </div>
         </div>
 
-        <div className="admin-header-actions">
+        <div className="daily-att-toolbar-right">
           <button
             type="button"
-            className="button button-secondary"
+            className="button button-secondary button-sm"
             onClick={() => {
               if (activeTab === 'audit') loadVerifications(verifPage)
               else loadEnrollments(page)
             }}
             disabled={loading}
           >
-            <RefreshCw size={14} className={loading ? 'admin-spin mr-1' : 'mr-1'} />
-            Refresh
+            <RefreshCw size={13} className={loading ? 'admin-spin' : ''} />
+            <span>Refresh</span>
           </button>
-        </div>
-      </div>
-
-      {/* Security & Anti-Spoof Policy Banner */}
-      <div className="biometric-info-banner">
-        <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-        <div>
-          <strong>Anti-Spoofing & Account Template Binding:</strong> Each biometric template is encrypted with AES-128 (Fernet) and linked strictly to the authenticated faculty member's profile. During punch-in, facial captures are compared strictly against that member's approved template with passive liveness & eye/head motion challenges. Cross-account punches are rejected and logged.
         </div>
       </div>
 
@@ -397,105 +390,80 @@ export function FaceRegistrationPage() {
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="admin-kpi-grid-6">
-        <div className="admin-kpi-card">
-          <div className="admin-kpi-icon-wrap">
-            <Users size={18} />
+      {/* Clean KPI Cards */}
+      <section className="ts-kpi-grid" style={{ marginBottom: '16px', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-blue">
+              <Users size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Total Faculty</div>
+              <div className="ts-kpi-sub">Active roster</div>
+            </div>
           </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Total Faculty</span>
-            <span className="admin-kpi-value">{summary.total_faculty}</span>
-            <span className="admin-kpi-note">Teaching staff</span>
-          </div>
+          <div className="ts-kpi-val">{summary.total_faculty}</div>
         </div>
 
-        <div className="admin-kpi-card kpi-border-green">
-          <div className="admin-kpi-icon-wrap bg-green-subtle text-green">
-            <CheckCircle2 size={18} />
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
+              <CheckCircle2 size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Approved</div>
+              <div className="ts-kpi-sub">Ready for punch</div>
+            </div>
           </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Approved</span>
-            <span className="admin-kpi-value text-green">{summary.approved_count}</span>
-            <span className="admin-kpi-note">Ready for punch-in</span>
-          </div>
+          <div className="ts-kpi-val">{summary.approved_count}</div>
         </div>
 
         <div
-          className="admin-kpi-card kpi-border-amber kpi-card-interactive"
+          className="ts-kpi-card"
+          style={{ cursor: 'pointer' }}
           onClick={() => {
             setActiveTab('pending')
             setStatusFilter('pending_approval')
           }}
-          title="Click to view pending approvals queue"
         >
-          <div className="admin-kpi-icon-wrap bg-amber-subtle text-amber">
-            <AlertCircle size={18} />
-          </div>
-          <div className="admin-kpi-content">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span className="admin-kpi-label">Pending Review</span>
-              {summary.pending_count > 0 && <span className="pulse-indicator" />}
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-amber">
+              <AlertCircle size={18} />
             </div>
-            <span className="admin-kpi-value text-amber">{summary.pending_count}</span>
-            <span className="admin-kpi-note">Needs admin action</span>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Pending Review</div>
+              <div className="ts-kpi-sub">Needs approval</div>
+            </div>
           </div>
+          <div className="ts-kpi-val">{summary.pending_count}</div>
         </div>
 
-        <div className="admin-kpi-card kpi-border-red">
-          <div className="admin-kpi-icon-wrap bg-red-subtle text-red">
-            <X size={18} />
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-pink">
+              <X size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Rejected</div>
+              <div className="ts-kpi-sub">Re-enroll: {summary.re_enrollment_count} · None: {summary.not_enrolled_count}</div>
+            </div>
           </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Rejected</span>
-            <span className="admin-kpi-value text-red">{summary.rejected_count}</span>
-            <span className="admin-kpi-note">Failed quality check</span>
-          </div>
+          <div className="ts-kpi-val">{summary.rejected_count}</div>
         </div>
-
-        <div className="admin-kpi-card kpi-border-purple">
-          <div className="admin-kpi-icon-wrap bg-purple-subtle text-purple">
-            <RotateCcw size={18} />
-          </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Re-Enrollment</span>
-            <span className="admin-kpi-value text-purple">{summary.re_enrollment_count}</span>
-            <span className="admin-kpi-note">Template reset</span>
-          </div>
-        </div>
-
-        <div className="admin-kpi-card kpi-border-slate">
-          <div className="admin-kpi-icon-wrap" style={{ background: '#f1f5f9', color: '#64748b' }}>
-            <Fingerprint size={18} />
-          </div>
-          <div className="admin-kpi-content">
-            <span className="admin-kpi-label">Not Registered</span>
-            <span className="admin-kpi-value" style={{ color: '#64748b' }}>{summary.not_enrolled_count}</span>
-            <span className="admin-kpi-note">No template yet</span>
-          </div>
-        </div>
-      </div>
+      </section>
 
       {/* Tabs navigation */}
-      <div
-        className="admin-profile-tabs mb-4"
-        style={{
-          borderRadius: '10px 10px 0 0',
-          border: '1px solid #e2e8f0',
-          borderBottom: '2px solid #e2e8f0',
-        }}
-      >
+      <div className="daily-att-pill-tabs" style={{ marginBottom: '16px' }}>
         <button
           type="button"
           onClick={() => {
             setActiveTab('enrollments')
             setStatusFilter('all')
           }}
-          className={`profile-tab-button ${activeTab === 'enrollments' ? 'tab-active' : ''}`}
+          className={`daily-att-pill-tab ${activeTab === 'enrollments' ? 'active' : ''}`}
         >
-          <Fingerprint size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: -2 }} />
-          Face Registrations Directory
-          <span className="nav-tab-counter">{summary.total_faculty}</span>
+          <Fingerprint size={14} />
+          <span>Face Registrations ({summary.total_faculty})</span>
         </button>
 
         <button
@@ -504,19 +472,16 @@ export function FaceRegistrationPage() {
             setActiveTab('pending')
             setStatusFilter('pending_approval')
           }}
-          className={`profile-tab-button ${activeTab === 'pending' ? 'tab-active' : ''}`}
+          className={`daily-att-pill-tab ${activeTab === 'pending' ? 'active' : ''}`}
         >
-          <AlertCircle size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: -2 }} />
-          Pending Approvals Queue
-          {summary.pending_count > 0 && (
-            <span className="nav-tab-counter nav-tab-counter-highlight">{summary.pending_count}</span>
-          )}
+          <AlertCircle size={14} />
+          <span>Pending Approvals ({summary.pending_count})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('audit')}
-          className={`profile-tab-button ${activeTab === 'audit' ? 'tab-active' : ''}`}
+          className={`daily-att-pill-tab ${activeTab === 'audit' ? 'active' : ''}`}
         >
           <History size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: -2 }} />
           Live Verification Audit Feed
@@ -725,8 +690,8 @@ export function FaceRegistrationPage() {
                               <Eye size={13} /> View
                             </button>
 
-                            {/* Approve (for pending) */}
-                            {item.enrollment_status === 'pending_approval' && (
+                            {/* Approve (for pending or rejected when template exists) */}
+                            {item.has_template && (item.enrollment_status === 'pending_approval' || item.enrollment_status === 'rejected') && (
                               <button
                                 type="button"
                                 onClick={() => handleApprove(item.faculty_id, item.faculty_name)}
@@ -743,6 +708,7 @@ export function FaceRegistrationPage() {
                               <button
                                 type="button"
                                 onClick={() => setRejectingFaculty(item)}
+                                disabled={actionBusy}
                                 title="Reject Biometrics"
                                 className="button button-danger button-sm"
                               >
@@ -751,12 +717,13 @@ export function FaceRegistrationPage() {
                             )}
 
                             {/* Request Re-registration */}
-                            {(item.enrollment_status === 'approved' || item.enrollment_status === 'rejected') && (
+                            {(item.enrollment_status === 'pending_approval' || item.enrollment_status === 'approved' || item.enrollment_status === 'rejected') && (
                               <button
                                 type="button"
                                 onClick={() => setReEnrollingFaculty(item)}
+                                disabled={actionBusy}
                                 title="Request Re-Registration (Reset Template)"
-                                className="button button-secondary button-sm text-purple"
+                                className="button button-secondary button-sm"
                               >
                                 <RotateCcw size={13} /> Re-Enroll
                               </button>

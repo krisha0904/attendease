@@ -2850,24 +2850,26 @@ const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'S
 
 function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (key: string) => void }) {
   const [weekOffset, setWeekOffset] = useState<number>(0)
+  const [viewMode, setViewMode] = useState<'day' | 'week'>('day')
+  const [searchQuery, setSearchQuery] = useState<string>('')
   const [selectedDay, setSelectedDay] = useState<number>(() => {
     const wd = (new Date().getDay() + 6) % 7
     return wd < 6 ? wd : 0
   })
 
-  const { data: lectures, error: loadError, loading } = useReloadable(
+  const { data: lectures, error: loadError, loading, reload } = useReloadable(
     () => fetchJson<WeeklyLecture[]>('/timetable/mine'),
     `timetable:${user.id}`,
   )
 
-  // Calculate Dates for the Active Week (Monday - Saturday)
   const now = new Date()
-  const currentWeekday = (now.getDay() + 6) % 7 // Monday = 0, ..., Sunday = 6
+  const currentWeekday = (now.getDay() + 6) % 7
   const baseMonday = new Date(now)
   baseMonday.setDate(now.getDate() - currentWeekday + weekOffset * 7)
 
   const rawList: any = lectures
   const lectureList: WeeklyLecture[] = Array.isArray(rawList) ? rawList : rawList?.items || []
+  const queryNorm = searchQuery.trim().toLowerCase()
 
   const days = weekdayNames.slice(0, 6).map((day, dayIndex) => {
     const dDate = new Date(baseMonday)
@@ -2876,12 +2878,12 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
     const formattedDate = dDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
     const isToday = isoDate === localDate()
 
-    // Match lectures specifically scheduled for this calendar date, or recurring weekly slots
     const dayLectures = lectureList.filter((lecture: any) => {
-      if (lecture.lecture_date) {
-        return lecture.lecture_date === isoDate
-      }
-      return lecture.day_of_week === dayIndex
+      const dateMatch = lecture.lecture_date ? lecture.lecture_date === isoDate : lecture.day_of_week === dayIndex
+      if (!dateMatch) return false
+      if (!queryNorm) return true
+      return [lecture.subject, lecture.course_name, lecture.room, lecture.department]
+        .some((v) => v && String(v).toLowerCase().includes(queryNorm))
     })
 
     return { day, dayIndex, isoDate, dDate, dayLectures, formattedDate, isToday }
@@ -2890,191 +2892,303 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
   const currentSelected = days.find((d) => d.dayIndex === selectedDay) || days[0]
   const weekStartStr = days[0].formattedDate
   const weekEndStr = `${days[5].formattedDate}, ${days[5].dDate.getFullYear()}`
+  const totalWeekLectures = days.reduce((acc, d) => acc + d.dayLectures.length, 0)
+  const totalWeekMinutes = days.reduce(
+    (acc, d) => acc + d.dayLectures.reduce((s, l) => s + (l.duration_minutes || 60), 0),
+    0,
+  )
+  const totalWeekHoursLabel = `${Math.floor(totalWeekMinutes / 60)}h ${totalWeekMinutes % 60}m`
+
+  const rowsToRender =
+    viewMode === 'week'
+      ? days.flatMap((d) => d.dayLectures.map((lecture) => ({ dayInfo: d, lecture })))
+      : currentSelected.dayLectures.map((lecture) => ({ dayInfo: currentSelected, lecture }))
 
   return (
-    <div className="page-content">
-      {/* Page Title */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '8px' }}>
+    <div className="daily-att-page">
+      {/* Header matching Timesheet & Attendance */}
+      <div className="daily-att-header">
         <div>
-          <PageHeading
-            eyebrow="FACULTY ACADEMIC SCHEDULE"
-            title="My Timetable"
-            description="View your assigned timetable and scheduled sessions date-by-date."
-          />
+          <h1>My Timetable</h1>
+          <div className="daily-att-breadcrumb">
+            <span>AttendEase</span>
+            <span>&rsaquo;</span>
+            <strong>My Timetable</strong>
+          </div>
+        </div>
+
+        <div className="daily-att-pill-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'day'}
+            className={`daily-att-pill-tab ${viewMode === 'day' ? 'active' : ''}`}
+            onClick={() => setViewMode('day')}
+          >
+            <CalendarDays size={14} />
+            <span>Day Schedule</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'week'}
+            className={`daily-att-pill-tab ${viewMode === 'week' ? 'active' : ''}`}
+            onClick={() => setViewMode('week')}
+          >
+            <Clock3 size={14} />
+            <span>Full Week ({totalWeekLectures})</span>
+          </button>
         </div>
       </div>
 
       {loadError && <ErrorBanner message={loadError} />}
 
-      {/* Info Guidance Banner */}
-      <div
-        style={{
-          background: '#f8fafc',
-          border: '1px solid #e2e8f0',
-          borderRadius: '10px',
-          padding: '12px 16px',
-          marginBottom: '16px',
-          fontSize: '13px',
-          color: '#334155',
-          lineHeight: 1.5,
-        }}
-      >
-        <strong>Official Schedule:</strong> Below is your lecture schedule assigned by college administration. All lectures are scheduled for exact dates and will automatically appear on your <strong>Dashboard</strong> and <strong>Attendance</strong>.
-      </div>
-
-      {/* Week Navigator Bar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          background: '#fff',
-          border: '1px solid #e2e8f0',
-          borderRadius: '12px',
-          padding: '10px 16px',
-          marginBottom: '16px',
-        }}
-      >
-        <button
-          type="button"
-          className="button button-ghost"
-          onClick={() => setWeekOffset(weekOffset - 1)}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}
-        >
-          <ChevronLeft size={16} />
-          <span>Previous Week</span>
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
-            📅 {weekStartStr} – {weekEndStr}
-          </span>
-          {weekOffset !== 0 ? (
-            <button
-              type="button"
-              className="button button-secondary button-compact"
-              onClick={() => setWeekOffset(0)}
-              style={{ fontSize: '11px', padding: '3px 8px' }}
-            >
-              Current Week
-            </button>
-          ) : (
-            <span style={{ fontSize: '11px', fontWeight: 700, background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '8px' }}>
-              CURRENT WEEK
-            </span>
-          )}
-        </div>
-
-        <button
-          type="button"
-          className="button button-ghost"
-          onClick={() => setWeekOffset(weekOffset + 1)}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}
-        >
-          <span>Next Week</span>
-          <ChevronRight size={16} />
-        </button>
-      </div>
-
-      {/* Date-Wise Pills Selector (Mon - Sat) */}
-      <div className="spacious-day-pills-bar" style={{ marginBottom: '14px' }}>
-        {days.map((d) => (
-          <button
-            key={d.dayIndex}
-            type="button"
-            className={`spacious-day-pill ${selectedDay === d.dayIndex ? 'active' : ''}`}
-            onClick={() => setSelectedDay(d.dayIndex)}
-          >
-            {d.isToday && <span className="spacious-day-pill-today-dot" title="Today" />}
-            <span>{d.day.slice(0, 3)} {d.formattedDate.replace(/^[A-Za-z]+\s*/, '')}</span>
-            <span className="spacious-day-pill-count">{d.dayLectures.length}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Selected Day's Schedule Section */}
-      {currentSelected && (
-        <section className="spacious-day-section" style={{ marginTop: '4px' }}>
-          <div className="spacious-day-header" style={currentSelected.isToday ? { borderLeft: '3px solid #0284c7', background: '#f0f9ff' } : {}}>
-            <div className="spacious-day-header-left">
-              <CalendarDays size={16} style={{ color: currentSelected.isToday ? '#0284c7' : '#64748b' }} />
-              <span className="spacious-day-header-title">{currentSelected.day}</span>
-              <span className="spacious-day-header-date">{currentSelected.formattedDate} ({currentSelected.isoDate})</span>
-              {currentSelected.isToday && <span className="spacious-day-today-tag">TODAY</span>}
+      {/* Summary KPI Cards matching Timesheet */}
+      <section className="ts-kpi-grid" style={{ marginBottom: '16px' }}>
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-blue">
+              <BookOpen size={18} />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span className="spacious-day-lec-count">
-                {currentSelected.dayLectures.length} lecture{currentSelected.dayLectures.length === 1 ? '' : 's'}
-              </span>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Weekly Lectures</div>
+              <div className="ts-kpi-sub">{weekStartStr} – {weekEndStr}</div>
             </div>
           </div>
+          <div className="ts-kpi-val">{totalWeekLectures}</div>
+        </div>
 
-          {loading ? (
-            <Loading />
-          ) : currentSelected.dayLectures.length ? (
-            <div className="spacious-timetable-container" style={{ marginTop: '8px' }}>
-              {currentSelected.dayLectures.map((lecture) => (
-                <article className={`spacious-lec-card status-${lecture.status || 'scheduled'}`} key={lecture.id}>
-                  {/* Time & Duration */}
-                  <div className="spacious-lec-time-col">
-                    <div className="spacious-lec-time">
-                      <Clock3 size={15} className="spacious-lec-time-icon" />
-                      <span>{lecture.start_time} – {lecture.end_time}</span>
-                    </div>
-                    <div className="spacious-lec-duration-pill">
-                      <span>⏱ {lecture.estimated_duration || '1 hr'}</span>
-                    </div>
-                  </div>
-
-                  {/* Subject & Info */}
-                  <div className="spacious-lec-main-col">
-                    <div className="spacious-lec-title-row">
-                      <h4 className="spacious-lec-subject">{lecture.subject}</h4>
-                      {lecture.lecture_date && (
-                        <span style={{ fontSize: '11px', background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '1px 6px', borderRadius: '6px', fontWeight: 600 }}>
-                          📅 {lecture.lecture_date}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="spacious-lec-tags-row">
-                      <span className="spacious-lec-tag">
-                        <BookOpen size={13} style={{ color: '#0284c7' }} />
-                        <strong>{lecture.course_name || 'BCA'}</strong> {lecture.semester ? `(Sem ${lecture.semester})` : ''}
-                      </span>
-
-                      <span className="spacious-lec-tag">
-                        <MapPin size={13} style={{ color: '#0d9488' }} />
-                        <span>Room {lecture.room || 'LH-101'}</span>
-                      </span>
-
-                      {lecture.department && (
-                        <span className="spacious-lec-tag">
-                          <span>{lecture.department}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Status Badge (Read Only for Faculty) */}
-                  <div className="spacious-lec-action-col">
-                    <span className={`lecture-status-badge status-${lecture.status || 'scheduled'}`}>
-                      {lecture.status_label || (lecture.status || 'scheduled').replace('_', ' ').toUpperCase()}
-                    </span>
-                  </div>
-                </article>
-              ))}
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-amber">
+              <Clock3 size={18} />
             </div>
-          ) : (
-            <div style={{ textAlign: 'center', padding: '28px 16px', color: '#64748b', fontSize: '13px', background: '#f8fafc', borderRadius: '10px', border: '1px dashed #cbd5e1', margin: '8px 0 16px' }}>
-              <p style={{ margin: 0, fontWeight: 500 }}>No lectures scheduled for {currentSelected.day} ({currentSelected.formattedDate})</p>
-              <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#94a3b8' }}>Lectures scheduled by college administration will appear here automatically.</p>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Weekly Hours</div>
+              <div className="ts-kpi-sub">Scheduled teaching load</div>
             </div>
+          </div>
+          <div className="ts-kpi-val">{totalWeekHoursLabel}</div>
+        </div>
+
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
+              <CalendarDays size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Selected Day</div>
+              <div className="ts-kpi-sub">{currentSelected.day}, {currentSelected.formattedDate}</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{currentSelected.dayLectures.length}</div>
+        </div>
+
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-solid">
+              <MapPin size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Active Week</div>
+              <div className="ts-kpi-sub">{weekOffset === 0 ? 'Current academic week' : 'Custom week view'}</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val" style={{ fontSize: '14px' }}>{weekOffset === 0 ? 'This Week' : weekStartStr}</div>
+        </div>
+      </section>
+
+      {/* Toolbar: Search + Week Switcher */}
+      <div className="daily-att-toolbar">
+        <div className="daily-att-search-wrap">
+          <span className="daily-att-search-label">SEARCH</span>
+          <div className="daily-att-search-row">
+            <input
+              type="text"
+              className="daily-att-search-input"
+              placeholder="Search by subject, course, or classroom..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="daily-att-toolbar-right" style={{ flexWrap: 'wrap' }}>
+          <div className="daily-att-pill-tabs">
+            <button
+              type="button"
+              className="daily-att-pill-tab"
+              onClick={() => setWeekOffset(weekOffset - 1)}
+              title="Previous week"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="daily-att-pill-tab active" style={{ cursor: 'default' }}>
+              {weekStartStr} – {weekEndStr}
+            </span>
+            <button
+              type="button"
+              className="daily-att-pill-tab"
+              onClick={() => setWeekOffset(weekOffset + 1)}
+              title="Next week"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {weekOffset !== 0 && (
+            <button type="button" className="button button-secondary button-sm" onClick={() => setWeekOffset(0)}>
+              Current Week
+            </button>
           )}
-        </section>
+
+          <button type="button" className="button button-secondary button-sm" onClick={() => void reload()} disabled={loading}>
+            <RefreshCw size={13} className={loading ? 'admin-spin' : ''} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Day Tabs (when in Day Schedule mode) */}
+      {viewMode === 'day' && (
+        <div className="daily-att-pill-tabs" style={{ marginBottom: '14px', width: 'fit-content', maxWidth: '100%' }}>
+          {days.map((d) => (
+            <button
+              key={d.dayIndex}
+              type="button"
+              className={`daily-att-pill-tab ${selectedDay === d.dayIndex ? 'active' : ''}`}
+              onClick={() => setSelectedDay(d.dayIndex)}
+            >
+              <span>{d.day.slice(0, 3)} {d.formattedDate.replace(/^[A-Za-z]+\s*/, '')}</span>
+              <span
+                style={{
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: '8px',
+                  background: selectedDay === d.dayIndex ? '#e0f2fe' : '#e2e8f0',
+                  color: selectedDay === d.dayIndex ? '#0369a1' : '#475569',
+                }}
+              >
+                {d.dayLectures.length}
+              </span>
+            </button>
+          ))}
+        </div>
       )}
+
+      {/* Clean Schedule Table Card matching Daily Attendance & Timesheet */}
+      <div className="daily-att-card">
+        <div className="table-scroll">
+          <table className="daily-att-table">
+            <thead>
+              <tr>
+                {viewMode === 'week' && (
+                  <th>
+                    <span className="daily-att-th">
+                      <CalendarDays size={13} className="th-icon-blue" /> DAY &amp; DATE
+                    </span>
+                  </th>
+                )}
+                <th>
+                  <span className="daily-att-th">
+                    <Clock3 size={13} className="th-icon-green" /> TIME SLOT
+                  </span>
+                </th>
+                <th>
+                  <span className="daily-att-th">
+                    <BookOpen size={13} className="th-icon-blue" /> SUBJECT &amp; COURSE
+                  </span>
+                </th>
+                <th>
+                  <span className="daily-att-th">
+                    <MapPin size={13} className="th-icon-amber" /> CLASSROOM
+                  </span>
+                </th>
+                <th>
+                  <span className="daily-att-th">
+                    <Building2 size={13} className="th-icon-purple" /> DEPARTMENT
+                  </span>
+                </th>
+                <th>
+                  <span className="daily-att-th">STATUS</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={viewMode === 'week' ? 6 : 5} className="daily-att-empty">
+                    <RefreshCw size={16} className="admin-spin" /> Loading timetable...
+                  </td>
+                </tr>
+              ) : rowsToRender.length === 0 ? (
+                <tr>
+                  <td colSpan={viewMode === 'week' ? 6 : 5} className="daily-att-empty">
+                    {viewMode === 'week'
+                      ? 'No lectures scheduled for this week.'
+                      : `No lectures scheduled for ${currentSelected.day} (${currentSelected.formattedDate}).`}
+                  </td>
+                </tr>
+              ) : (
+                rowsToRender.map(({ dayInfo, lecture }) => (
+                  <tr key={`${dayInfo.isoDate}-${lecture.id}`} className="daily-att-row" style={{ cursor: 'default' }}>
+                    {viewMode === 'week' && (
+                      <td>
+                        <div className="daily-att-date">{dayInfo.formattedDate}</div>
+                        <div className="daily-att-sub">
+                          {dayInfo.day}
+                          {dayInfo.isToday ? ' · Today' : ''}
+                        </div>
+                      </td>
+                    )}
+                    <td>
+                      <div className="daily-att-punch-range">
+                        {lecture.start_time} – {lecture.end_time}
+                      </div>
+                      <div className="daily-att-sub">{lecture.estimated_duration || '1 hr'}</div>
+                    </td>
+                    <td>
+                      <div className="daily-att-emp-name" style={{ textTransform: 'none', fontSize: '13.5px' }}>
+                        {lecture.subject}
+                      </div>
+                      <div className="daily-att-sub">
+                        {lecture.course_name || 'Course'}
+                        {lecture.semester ? ` · Sem ${lecture.semester}` : ''}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="daily-att-metric" style={{ fontSize: '13px' }}>
+                        {lecture.room ? `Room ${lecture.room}` : '—'}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="daily-att-sub" style={{ fontSize: '12.5px', color: '#334155', fontWeight: 500 }}>
+                        {lecture.department || '—'}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`lecture-status-badge status-${lecture.status || 'scheduled'}`}>
+                        {lecture.status_label || (lecture.status || 'scheduled').replace('_', ' ').toUpperCase()}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="daily-att-footer">
+          <div className="daily-att-sub">
+            {viewMode === 'week'
+              ? `Showing ${rowsToRender.length} lecture${rowsToRender.length === 1 ? '' : 's'} for ${weekStartStr} – ${weekEndStr}`
+              : `Showing ${rowsToRender.length} lecture${rowsToRender.length === 1 ? '' : 's'} for ${currentSelected.day}, ${currentSelected.formattedDate}`}
+          </div>
+          <div className="daily-att-sub">
+            Assigned by administration · Synced with Dashboard &amp; Attendance
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
