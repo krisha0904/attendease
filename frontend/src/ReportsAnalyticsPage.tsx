@@ -128,9 +128,13 @@ export interface LookupFaculty {
   department_id?: number
 }
 
-export const ReportsAnalyticsPage: React.FC = () => {
+export interface ReportsAnalyticsPageProps {
+  initialTab?: 'audit' | 'honorarium' | 'rates'
+}
+
+export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ initialTab = 'audit' }) => {
   // Navigation Tabs: Audit (Default), Honorarium Settlements, Rates
-  const [activeTab, setActiveTab] = useState<'audit' | 'honorarium' | 'rates'>('audit')
+  const [activeTab, setActiveTab] = useState<'audit' | 'honorarium' | 'rates'>(initialTab)
 
   // Global Lookups
   const [departments, setDepartments] = useState<LookupDepartment[]>([])

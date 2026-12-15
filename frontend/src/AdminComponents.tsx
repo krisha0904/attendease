@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import {
-  Activity, ArrowDownToLine, Bell, BookOpen, Building2, Calendar, CalendarDays,
+  Activity, ArrowDownToLine, BarChart3, Bell, BookOpen, Building2, Calendar, CalendarDays, CalendarOff,
   ChevronDown, ChevronRight, ClipboardCheck, Clock3, CreditCard,
-  Database, FileEdit, FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
+  FileEdit, FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
   Palmtree, School, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
   UserCheck, UserPlus, Users
 } from 'lucide-react'
@@ -24,7 +24,7 @@ export type NavGroup = {
 export const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     id: 'main_dashboard',
-    title: 'Main Dashboard',
+    title: 'Dashboard',
     items: [
       { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     ],
@@ -35,6 +35,8 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     items: [
       { key: 'visiting_faculty', label: 'Visiting Faculty', icon: Users },
       { key: 'face_registration', label: 'Face Registration', icon: Fingerprint, badge: 'New', badgeType: 'warning' },
+      { key: 'availability', label: 'Faculty Availability', icon: UserCheck },
+      { key: 'leave', label: 'Leave Management', icon: CalendarOff },
     ],
   },
   {
@@ -53,11 +55,10 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     id: 'attendance_management',
     title: 'Attendance Management',
     items: [
-      { key: 'attendance', label: 'Attendance Management', icon: ClipboardCheck },
-      { key: 'attendance_reports', label: 'Attendance Audit Report', icon: Activity },
+      { key: 'attendance', label: 'Attendance Records', icon: ClipboardCheck },
       { key: 'attendance_corrections', label: 'Attendance Corrections', icon: FileEdit },
-      { key: 'availability', label: 'Availability Management', icon: UserCheck },
-      { key: 'substitute_faculty', label: 'Substitute Faculty Management', icon: UserPlus },
+      { key: 'attendance_audit', label: 'Attendance Audit', icon: Activity },
+      { key: 'substitute_faculty', label: 'Substitute Faculty', icon: UserPlus },
     ],
   },
   {
@@ -72,21 +73,19 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
     title: 'Reports & Finance',
     items: [
       { key: 'timesheet', label: 'Faculty Timesheet', icon: FileSpreadsheet },
-      { key: 'reports', label: 'Attendance & Payroll Audit Report', icon: Activity },
+      { key: 'attendance_reports', label: 'Attendance Reports', icon: BarChart3 },
       { key: 'workload_payment', label: 'Workload & Payment Summary', icon: CreditCard },
-      { key: 'import_export', label: 'Import & Export', icon: ArrowDownToLine },
+      { key: 'export_reports', label: 'Export Reports', icon: ArrowDownToLine },
     ],
   },
   {
-    id: 'administration_security',
-    title: 'Administration & Security',
+    id: 'settings_security',
+    title: 'Settings & Security',
     items: [
       { key: 'institution_settings', label: 'Institution Settings', icon: Settings },
       { key: 'roles_permissions', label: 'Admin Roles & Permissions', icon: ShieldCheck },
       { key: 'audit_logs', label: 'Audit Logs', icon: ScrollText },
       { key: 'login_monitoring', label: 'Login & Activity Monitoring', icon: ShieldAlert },
-      { key: 'backup_restore', label: 'Backup & Restore', icon: Database },
-      { key: 'logout', label: 'Logout', icon: LogOut },
     ],
   },
 ]
@@ -120,7 +119,7 @@ export function AdminSidebar({
     attendance_management: true,
     communication: true,
     reports_finance: true,
-    administration_security: true,
+    settings_security: true,
   })
 
   const toggleGroup = (groupId: string) => {
@@ -230,7 +229,7 @@ export function AdminSidebar({
             title="Log out of secure session"
           >
             <LogOut size={16} />
-            <span>Sign Out</span>
+            <span>Logout</span>
           </button>
         </div>
       </aside>

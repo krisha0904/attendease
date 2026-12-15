@@ -3178,7 +3178,11 @@ function App() {
         }
         setUser(data)
         saveUser(data)
-        if (data.face_enrollment_status === 'not_enrolled') setPage('enrollment')
+        if (!isManager(data.role) && data.face_enrollment_status === 'not_enrolled') {
+          setPage('enrollment')
+        } else if (isManager(data.role)) {
+          setPage((prev) => (prev === 'enrollment' || prev === 'Dasboard ' ? 'dashboard' : prev))
+        }
       })
       .catch((err: unknown) => {
         // Only clear session if explicitly unauthorized (401)
@@ -3206,7 +3210,13 @@ function App() {
     setUser(nextUser)
     saveUser(nextUser)
     const savedPage = localStorage.getItem('attendease_current_page') || 'dashboard'
-    setPage(nextUser.face_enrollment_status === 'not_enrolled' ? 'enrollment' : savedPage)
+    if (!isManager(nextUser.role) && nextUser.face_enrollment_status === 'not_enrolled') {
+      setPage('enrollment')
+    } else if (isManager(nextUser.role) && (savedPage === 'enrollment' || savedPage === 'Dasboard ')) {
+      setPage('dashboard')
+    } else {
+      setPage(savedPage)
+    }
   }
 
   function completeEnrollment() {
@@ -3230,7 +3240,7 @@ function App() {
   }
 
   function selectPage(key: string) {
-    if (user && user.face_enrollment_status === 'not_enrolled' && key !== 'enrollment') {
+    if (user && !isManager(user.role) && user.face_enrollment_status === 'not_enrolled' && key !== 'enrollment') {
       setPage('enrollment')
       setMobileMenu(false)
       return
@@ -3245,7 +3255,7 @@ function App() {
   if (!user) return <><Login portal={requestedPortal} onLogin={acceptUser} />{logoutError && <div className="toast-error">{logoutError}</div>}</>
 
   if (isManager(user.role)) {
-    const adminPage = page === 'Dasboard ' ? 'dashboard' : page
+    const adminPage = page === 'Dasboard ' || page === 'enrollment' ? 'dashboard' : page
     let activeLabel = 'Dashboard'
     let activeCategory = 'Main Dashboard'
     for (const group of ADMIN_NAV_GROUPS) {

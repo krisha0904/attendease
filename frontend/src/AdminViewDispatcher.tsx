@@ -1,5 +1,4 @@
 import React from 'react'
-import { AdminPageScaffold } from './AdminComponents'
 import { AdminDashboardPage } from './AdminDashboardPage'
 import { VisitingFacultyPage } from './VisitingFacultyPage'
 import { FaceRegistrationPage } from './FaceRegistrationPage'
@@ -20,7 +19,6 @@ import { InstitutionSettingsPage } from './InstitutionSettingsPage'
 import { AdminRolesPage } from './AdminRolesPage'
 import { AuditLogsPage } from './AuditLogsPage'
 import { LoginMonitoringPage } from './LoginMonitoringPage'
-import { BackupRestorePage } from './BackupRestorePage'
 import { ImportExportPage } from './ImportExportPage'
 import { TimesheetPage } from './TimesheetPage'
 
@@ -45,7 +43,7 @@ export function AdminViewDispatcher({
   page,
   user: _user,
   onNavigate,
-  existingComponents = {},
+  existingComponents: _existingComponents = {},
 }: AdminViewProps) {
   switch (page) {
     case 'dashboard':
@@ -97,16 +95,20 @@ export function AdminViewDispatcher({
       return <TimesheetPage isAdmin />
 
     case 'reports':
+    case 'attendance_audit':
     case 'attendance_reports':
     case 'attendance_report':
-    case 'workload_payment':
-      return <ReportsAnalyticsPage />
+      return <ReportsAnalyticsPage key={page} initialTab="audit" />
 
+    case 'workload_payment':
+      return <ReportsAnalyticsPage key={page} initialTab="honorarium" />
+
+    case 'export_reports':
     case 'import_export':
       return <ImportExportPage />
 
     case 'institution_settings':
-      return <InstitutionSettingsPage />
+      return <InstitutionSettingsPage key={page} initialTab="settings" />
 
     case 'roles_permissions':
       return <AdminRolesPage />
@@ -118,17 +120,9 @@ export function AdminViewDispatcher({
       return <LoginMonitoringPage />
 
     case 'backup_restore':
-      return <BackupRestorePage />
+      return <InstitutionSettingsPage key={page} initialTab="backup" />
 
     default:
-      return (
-        <AdminPageScaffold
-          title="Executive Dashboard"
-          eyebrow="MAIN DASHBOARD"
-          description="Institutional metrics and operations."
-        >
-          {existingComponents.dashboard}
-        </AdminPageScaffold>
-      )
+      return <AdminDashboardPage onNavigate={onNavigate} />
   }
 }

@@ -28,7 +28,7 @@ interface BackupItem {
   created_at: string | null
 }
 
-export function BackupRestorePage() {
+export function BackupRestorePage({ embedded = false }: { embedded?: boolean }) {
   const [loading, setLoading] = useState(true)
   const [backups, setBackups] = useState<BackupItem[]>([])
   const [summary, setSummary] = useState({
@@ -126,33 +126,76 @@ export function BackupRestorePage() {
     }
   }
 
-  return (
-    <AdminPageScaffold
-      title="Backup & Restore Management"
-      eyebrow="DATA RESILIENCE & DISASTER RECOVERY"
-      description="Automated database snapshot archives, cryptographic integrity verification, and authorized point-in-time recovery points."
-      actions={
-        <div className="admin-actions-row">
-          <button className="button button-secondary" onClick={loadBackups} disabled={loading}>
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Reload
-          </button>
-          <button className="button button-primary" onClick={() => setShowCreateModal(true)}>
-            <Plus size={15} /> Create Backup Snapshot
-          </button>
+  const actionButtons = (
+    <div className="admin-actions-row">
+      <button type="button" className="button button-secondary" onClick={loadBackups} disabled={loading}>
+        <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Reload
+      </button>
+      <button type="button" className="button button-primary" onClick={() => setShowCreateModal(true)}>
+        <Plus size={15} /> Create Backup Snapshot
+      </button>
+    </div>
+  )
+
+  const content = (
+    <>
+      {embedded && (
+        <div className="panel mb-4">
+          <div className="panel-heading">
+            <div>
+              <h3>Backup &amp; Restore Management</h3>
+              <p className="muted">
+                Automated database snapshot archives, cryptographic integrity verification, and recovery points.
+              </p>
+            </div>
+            {actionButtons}
+          </div>
+          <div className="admin-kpi-grid">
+            <div className="admin-kpi-card">
+              <div className="admin-kpi-icon-wrap">
+                <Database size={18} />
+              </div>
+              <div className="admin-kpi-content">
+                <span className="admin-kpi-label">Latest Snapshot</span>
+                <strong className="admin-kpi-value">
+                  {summary.latest_backup ? summary.latest_backup.split('T')[0] : 'None'}
+                </strong>
+                <span className="admin-kpi-note">Integrity: Verified PASS</span>
+              </div>
+            </div>
+            <div className="admin-kpi-card">
+              <div className="admin-kpi-icon-wrap">
+                <HardDrive size={18} />
+              </div>
+              <div className="admin-kpi-content">
+                <span className="admin-kpi-label">Storage Consumed</span>
+                <strong className="admin-kpi-value">{summary.total_size_mb} MB</strong>
+                <span className="admin-kpi-note">Encrypted SQL Dumps</span>
+              </div>
+            </div>
+            <div className="admin-kpi-card">
+              <div className="admin-kpi-icon-wrap">
+                <FileCheck2 size={18} />
+              </div>
+              <div className="admin-kpi-content">
+                <span className="admin-kpi-label">Total Snapshots</span>
+                <strong className="admin-kpi-value">{summary.total_backups}</strong>
+                <span className="admin-kpi-note">Available Archives</span>
+              </div>
+            </div>
+            <div className="admin-kpi-card">
+              <div className="admin-kpi-icon-wrap">
+                <Clock size={18} />
+              </div>
+              <div className="admin-kpi-content">
+                <span className="admin-kpi-label">Retention Policy</span>
+                <strong className="admin-kpi-value">{summary.retention_days} Days</strong>
+                <span className="admin-kpi-note">Automated Lifecycle</span>
+              </div>
+            </div>
+          </div>
         </div>
-      }
-      stats={[
-        {
-          label: 'Latest Snapshot',
-          value: summary.latest_backup ? summary.latest_backup.split('T')[0] : 'None',
-          note: 'Integrity: Verified PASS',
-          icon: Database,
-        },
-        { label: 'Storage Consumed', value: `${summary.total_size_mb} MB`, note: 'Encrypted SQL Dumps', icon: HardDrive },
-        { label: 'Total Snapshots', value: summary.total_backups, note: 'Available Archives', icon: FileCheck2 },
-        { label: 'Retention Policy', value: `${summary.retention_days} Days`, note: 'Automated Lifecycle', icon: Clock },
-      ]}
-    >
+      )}
       {error && (
         <div className="banner banner-error mb-4">
           <AlertCircle size={18} />
@@ -357,6 +400,30 @@ export function BackupRestorePage() {
           </div>
         </div>
       )}
+    </>
+  )
+
+  if (embedded) return content
+
+  return (
+    <AdminPageScaffold
+      title="Backup & Restore Management"
+      eyebrow="DATA RESILIENCE & DISASTER RECOVERY"
+      description="Automated database snapshot archives, cryptographic integrity verification, and authorized point-in-time recovery points."
+      actions={actionButtons}
+      stats={[
+        {
+          label: 'Latest Snapshot',
+          value: summary.latest_backup ? summary.latest_backup.split('T')[0] : 'None',
+          note: 'Integrity: Verified PASS',
+          icon: Database,
+        },
+        { label: 'Storage Consumed', value: `${summary.total_size_mb} MB`, note: 'Encrypted SQL Dumps', icon: HardDrive },
+        { label: 'Total Snapshots', value: summary.total_backups, note: 'Available Archives', icon: FileCheck2 },
+        { label: 'Retention Policy', value: `${summary.retention_days} Days`, note: 'Automated Lifecycle', icon: Clock },
+      ]}
+    >
+      {content}
     </AdminPageScaffold>
   )
 }

@@ -9147,7 +9147,7 @@ def create_app() -> FastAPI:
                     "timestamp": log.created_at.isoformat() if log.created_at else None,
                     "action": log.action,
                     "result": log.result.value if hasattr(log.result, "value") else str(log.result),
-                    "confidence_score": log.confidence_score,
+                    "confidence_score": log.similarity_score,
                     "liveness_score": log.liveness_score,
                 }
                 for log in biometric_logs
