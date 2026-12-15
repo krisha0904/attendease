@@ -1099,12 +1099,18 @@ textarea {
 .directory-card {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: 12px;
   min-width: 0;
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: #fbfcfc;
+  border-radius: 12px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.directory-card:hover {
+  border-color: #bae6fd;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.06);
 }
 
 .directory-info {
@@ -1540,9 +1546,28 @@ textarea {
   background: #fef2f2;
 }
 
+.user-portal-shell .page-content {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 20px 28px 32px;
+}
+
+.user-portal-shell .page-heading {
+  margin-bottom: 18px;
+}
+
+.user-portal-shell .page-heading h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: #0f172a;
+}
+
 .user-portal-shell .user-dashboard {
-  width: min(1380px, 100%);
-  padding-top: 22px;
+  width: 100%;
+  padding: 20px 28px 32px;
 }
 
 .user-dashboard-welcome {
@@ -1632,32 +1657,32 @@ textarea {
 .user-stat-icon {
   display: grid;
   place-items: center;
-  width: 45px;
-  height: 45px;
+  width: 40px;
+  height: 40px;
   flex: 0 0 auto;
-  color: #2374de;
-  border-radius: 50%;
-  background: #e8f1ff;
+  color: #0284c7;
+  border-radius: 10px;
+  background: #e0f2fe;
 }
 
 .stat-hours .user-stat-icon {
-  color: #269656;
-  background: #e8f8ee;
+  color: #dc2626;
+  background: #fee2e2;
 }
 
 .stat-attended .user-stat-icon {
-  color: #269656;
-  background: #e8f8ee;
+  color: #16a34a;
+  background: #dcfce7;
 }
 
 .stat-upcoming .user-stat-icon {
-  color: #8958df;
-  background: #f0eaff;
+  color: #0284c7;
+  background: #e0f2fe;
 }
 
 .stat-status .user-stat-icon {
-  color: #23965a;
-  background: #e2f6e9;
+  color: #16a34a;
+  background: #dcfce7;
 }
 
 .user-stat-card-top {
@@ -1720,8 +1745,8 @@ textarea {
   display: block;
   overflow: hidden;
   margin-top: 0;
-  color: #192f52;
-  font: 800 19px/1.2 Manrope, sans-serif;
+  color: #0f172a;
+  font: 800 20px/1.2 Manrope, sans-serif;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -5719,8 +5744,8 @@ textarea {
 }
 
 .stat-chip-purple {
-  color: #7e22ce;
-  background: #f3e8ff;
+  color: #0369a1;
+  background: #e0f2fe;
 }
 
 .faculty-timetable-tabs {
@@ -5797,8 +5822,8 @@ textarea {
 }
 
 .detailed-timetable-card:hover {
-  border-color: #cbd5e1 #e2e8f0 #e2e8f0 #2563eb;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+  border-color: #cbd5e1 #e2e8f0 #e2e8f0 #0284c7;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.08);
 }
 
 .detailed-card-completed {
@@ -6076,10 +6101,10 @@ textarea {
 }
 
 .spacious-day-pill.active {
-  background: #2563eb;
+  background: #0284c7;
   color: #ffffff;
-  border-color: #2563eb;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+  border-color: #0284c7;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.22);
 }
 
 .spacious-day-pill-count {
@@ -6089,7 +6114,7 @@ textarea {
   font-size: 10px;
   font-weight: 800;
   background: #f1f5f9;
-  color: #3b82f6;
+  color: #0284c7;
 }
 
 .spacious-day-pill.active .spacious-day-pill-count {
@@ -6143,7 +6168,7 @@ textarea {
 .spacious-day-today-tag {
   font-size: 9.5px;
   font-weight: 800;
-  background: #2563eb;
+  background: #0284c7;
   color: #ffffff;
   padding: 2px 6px;
   border-radius: 4px;
@@ -6153,9 +6178,9 @@ textarea {
 .spacious-day-lec-count {
   font-size: 11px;
   font-weight: 700;
-  color: #2563eb;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  color: #0369a1;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
   padding: 2px 8px;
   border-radius: 6px;
 }
@@ -6191,12 +6216,12 @@ textarea {
 }
 
 .spacious-lec-card.status-punch_in_available {
-  border-left-color: #2563eb;
-  background: #f8fbff;
+  border-left-color: #0284c7;
+  background: #ffffff;
 }
 
 .spacious-lec-card.status-upcoming {
-  border-left-color: #3b82f6;
+  border-left-color: #38bdf8;
 }
 
 .spacious-lec-card.status-missed {
@@ -6216,12 +6241,12 @@ textarea {
   gap: 6px;
   font-size: 13.5px;
   font-weight: 800;
-  color: #1e3a8a;
+  color: #0f172a;
   letter-spacing: -0.2px;
 }
 
 .spacious-lec-time-icon {
-  color: #2563eb;
+  color: #0284c7;
   flex-shrink: 0;
 }
 
@@ -6269,8 +6294,8 @@ textarea {
   font-size: 11px;
   font-weight: 800;
   font-family: monospace;
-  color: #2563eb;
-  background: #eff6ff;
+  color: #0369a1;
+  background: #e0f2fe;
   padding: 2px 6px;
   border-radius: 4px;
 }

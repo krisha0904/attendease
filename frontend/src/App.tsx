@@ -878,8 +878,21 @@ export function UserDashboard({ user, navigate }: { user: User; navigate: (page:
   )
 }
 
-function PageHeading({ eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children?: ReactNode }) {
-  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{description && <p className="muted">{description}</p>}</div>{children}</div>
+function PageHeading({ eyebrow: _eyebrow, title, description, children }: { eyebrow: string; title: string; description?: string; children?: ReactNode }) {
+  return (
+    <div className="daily-att-header">
+      <div>
+        <h1>{title}</h1>
+        <div className="daily-att-breadcrumb">
+          <span>AttendEase</span>
+          <span>&rsaquo;</span>
+          <strong>{title}</strong>
+        </div>
+        {description && <p className="muted" style={{ marginTop: 4 }}>{description}</p>}
+      </div>
+      {children}
+    </div>
+  )
 }
 
 function ErrorBanner({ message }: { message: string }) {
@@ -1568,39 +1581,67 @@ function AdditionalLecturesPage({ user }: { user: User }) {
       {message && <div className="notice notice-success"><Check size={17} />{message}</div>}
 
       {/* Top Analytical KPI Metric Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Total Requests</span>
-          <div style={{ fontSize: '22px', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>{items.length}</div>
-          <span style={{ fontSize: '11px', color: '#64748b' }}>Extra lectures logged</span>
+      <section className="ts-kpi-grid" style={{ marginBottom: '16px' }}>
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-blue">
+              <CalendarPlus size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Total Requests</div>
+              <div className="ts-kpi-sub">Extra lectures logged</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{items.length}</div>
         </div>
 
-        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px', padding: '14px 16px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: '#16a34a', textTransform: 'uppercase' }}>Approved & Scheduled</span>
-          <div style={{ fontSize: '22px', fontWeight: 800, color: '#15803d', marginTop: '2px' }}>{approvedCount}</div>
-          <span style={{ fontSize: '11px', color: '#166534' }}>Synced to timetable & attendance</span>
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon" style={{ background: '#dcfce7', color: '#15803d' }}>
+              <CheckCircle2 size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Approved &amp; Scheduled</div>
+              <div className="ts-kpi-sub">Synced to timetable</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{approvedCount}</div>
         </div>
 
-        <div style={{ background: '#fefce8', border: '1px solid #fef08a', borderRadius: '12px', padding: '14px 16px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: '#ca8a04', textTransform: 'uppercase' }}>Pending Review</span>
-          <div style={{ fontSize: '22px', fontWeight: 800, color: '#a16207', marginTop: '2px' }}>{pendingCount}</div>
-          <span style={{ fontSize: '11px', color: '#854d0e' }}>Awaiting HOD approval</span>
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-amber">
+              <Clock3 size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Pending Review</div>
+              <div className="ts-kpi-sub">Awaiting HOD approval</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{pendingCount}</div>
         </div>
 
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '12px', padding: '14px 16px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>Rejected</span>
-          <div style={{ fontSize: '22px', fontWeight: 800, color: '#b91c1c', marginTop: '2px' }}>{rejectedCount}</div>
-          <span style={{ fontSize: '11px', color: '#991b1b' }}>Declined requests</span>
+        <div className="ts-kpi-card">
+          <div className="ts-kpi-left">
+            <div className="ts-kpi-icon ts-kpi-icon-pink">
+              <AlertCircle size={18} />
+            </div>
+            <div className="ts-kpi-copy">
+              <div className="ts-kpi-label">Rejected</div>
+              <div className="ts-kpi-sub">Declined requests</div>
+            </div>
+          </div>
+          <div className="ts-kpi-val">{rejectedCount}</div>
         </div>
-      </div>
+      </section>
 
       {/* Faculty Request Form */}
       {!manager && (
-        <section className="panel" style={{ borderRadius: '14px', marginBottom: '20px' }}>
+        <section className="panel" style={{ borderRadius: '12px', marginBottom: '18px' }}>
           <div className="panel-heading">
             <div>
-              <h3><CalendarPlus size={18} style={{ color: '#2563eb' }} /> Request an Additional Lecture</h3>
-              <p className="muted">Specify the date, time slot, subject, and reason. Once your HOD approves, it immediately populates on your Attendance Tracker.</p>
+              <h3><CalendarPlus size={18} style={{ color: '#0284c7' }} /> Request an Additional Lecture</h3>
+              <p className="muted">Specify the date, time slot, subject, and reason. Once approved, it appears on your Dashboard and Attendance.</p>
             </div>
           </div>
           <form className="form-grid" onSubmit={(event) => void submitRequest(event)}>
@@ -1637,7 +1678,7 @@ function AdditionalLecturesPage({ user }: { user: User }) {
             </label>
 
             <label>
-              End Time {durationPreview && <span style={{ color: '#2563eb', fontWeight: 600 }}>({durationPreview})</span>}
+              End Time {durationPreview && <span style={{ color: '#0284c7', fontWeight: 600 }}>({durationPreview})</span>}
               <input
                 type="time"
                 value={endTime}
@@ -1678,21 +1719,11 @@ function AdditionalLecturesPage({ user }: { user: User }) {
       )}
 
       {/* Filter Tabs */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0', marginBottom: '16px' }}>
+      <div className="daily-att-pill-tabs" style={{ marginBottom: '16px' }}>
         <button
           type="button"
           onClick={() => setStatusFilter('all')}
-          style={{
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: statusFilter === 'all' ? '3px solid #2563eb' : '3px solid transparent',
-            color: statusFilter === 'all' ? '#2563eb' : '#64748b',
-            fontWeight: statusFilter === 'all' ? 700 : 500,
-            fontSize: '13px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${statusFilter === 'all' ? 'active' : ''}`}
         >
           All Requests ({items.length})
         </button>
@@ -1700,17 +1731,7 @@ function AdditionalLecturesPage({ user }: { user: User }) {
         <button
           type="button"
           onClick={() => setStatusFilter('pending')}
-          style={{
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: statusFilter === 'pending' ? '3px solid #2563eb' : '3px solid transparent',
-            color: statusFilter === 'pending' ? '#2563eb' : '#64748b',
-            fontWeight: statusFilter === 'pending' ? 700 : 500,
-            fontSize: '13px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${statusFilter === 'pending' ? 'active' : ''}`}
         >
           Pending ({pendingCount})
         </button>
@@ -1718,17 +1739,7 @@ function AdditionalLecturesPage({ user }: { user: User }) {
         <button
           type="button"
           onClick={() => setStatusFilter('approved')}
-          style={{
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: statusFilter === 'approved' ? '3px solid #2563eb' : '3px solid transparent',
-            color: statusFilter === 'approved' ? '#2563eb' : '#64748b',
-            fontWeight: statusFilter === 'approved' ? 700 : 500,
-            fontSize: '13px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${statusFilter === 'approved' ? 'active' : ''}`}
         >
           Approved ({approvedCount})
         </button>
@@ -1736,17 +1747,7 @@ function AdditionalLecturesPage({ user }: { user: User }) {
         <button
           type="button"
           onClick={() => setStatusFilter('rejected')}
-          style={{
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: statusFilter === 'rejected' ? '3px solid #2563eb' : '3px solid transparent',
-            color: statusFilter === 'rejected' ? '#2563eb' : '#64748b',
-            fontWeight: statusFilter === 'rejected' ? 700 : 500,
-            fontSize: '13px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${statusFilter === 'rejected' ? 'active' : ''}`}
         >
           Rejected ({rejectedCount})
         </button>
@@ -1767,8 +1768,9 @@ function AdditionalLecturesPage({ user }: { user: User }) {
                   gap: '8px',
                   padding: '16px',
                   borderRadius: '10px',
-                  border: item.status === 'approved' ? '1px solid #bbf7d0' : item.status === 'pending' ? '1px solid #fef08a' : '1px solid #e2e8f0',
-                  background: item.status === 'approved' ? '#f0fdf4' : item.status === 'pending' ? '#fffdf0' : '#fff',
+                  border: '1px solid #e2e8f0',
+                  borderLeft: item.status === 'approved' ? '3px solid #16a34a' : item.status === 'pending' ? '3px solid #d97706' : '3px solid #cbd5e1',
+                  background: '#ffffff',
                 }}
               >
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
@@ -1777,7 +1779,7 @@ function AdditionalLecturesPage({ user }: { user: User }) {
                     <StatusBadge status={item.status} />
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: '#475569' }}>
-                    <Clock3 size={15} style={{ color: '#2563eb' }} />
+                    <Clock3 size={15} style={{ color: '#0284c7' }} />
                     <span>{item.start_time} – {item.end_time}</span>
                     {item.room && <span style={{ background: '#f1f5f9', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>Room: {item.room}</span>}
                   </div>
@@ -2102,7 +2104,7 @@ function NotificationsPage() {
     if (type === 'success') return <CheckCircle2 size={18} style={{ color: '#16a34a' }} />
     if (type === 'warning' || type === 'urgent') return <AlertTriangle size={18} style={{ color: '#d97706' }} />
     if (type === 'error') return <AlertCircle size={18} style={{ color: '#dc2626' }} />
-    return <Bell size={18} style={{ color: isRead ? '#94a3b8' : '#2563eb' }} />
+    return <Bell size={18} style={{ color: isRead ? '#94a3b8' : '#0284c7' }} />
   }
 
   return (
@@ -2144,21 +2146,11 @@ function NotificationsPage() {
       {(error || loadError) && <ErrorBanner message={error || loadError} />}
 
       {/* Filter Tabs & Unread Pill */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '2px solid #e2e8f0', marginBottom: '16px' }}>
+      <div className="daily-att-pill-tabs" style={{ marginBottom: '16px' }}>
         <button
           type="button"
           onClick={() => setActiveFilter('all')}
-          style={{
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeFilter === 'all' ? '3px solid #2563eb' : '3px solid transparent',
-            color: activeFilter === 'all' ? '#2563eb' : '#64748b',
-            fontWeight: activeFilter === 'all' ? 700 : 500,
-            fontSize: '13.5px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${activeFilter === 'all' ? 'active' : ''}`}
         >
           All ({items.length})
         </button>
@@ -2166,24 +2158,11 @@ function NotificationsPage() {
         <button
           type="button"
           onClick={() => setActiveFilter('unread')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeFilter === 'unread' ? '3px solid #2563eb' : '3px solid transparent',
-            color: activeFilter === 'unread' ? '#2563eb' : '#64748b',
-            fontWeight: activeFilter === 'unread' ? 700 : 500,
-            fontSize: '13.5px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${activeFilter === 'unread' ? 'active' : ''}`}
         >
           <span>Unread</span>
           {unreadCount > 0 && (
-            <span style={{ background: '#ef4444', color: '#fff', fontSize: '11px', fontWeight: 700, padding: '1px 6px', borderRadius: '10px' }}>
+            <span style={{ background: '#0284c7', color: '#fff', fontSize: '10.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '10px' }}>
               {unreadCount}
             </span>
           )}
@@ -2192,17 +2171,7 @@ function NotificationsPage() {
         <button
           type="button"
           onClick={() => setActiveFilter('urgent')}
-          style={{
-            padding: '9px 16px',
-            background: 'none',
-            border: 'none',
-            borderBottom: activeFilter === 'urgent' ? '3px solid #2563eb' : '3px solid transparent',
-            color: activeFilter === 'urgent' ? '#2563eb' : '#64748b',
-            fontWeight: activeFilter === 'urgent' ? 700 : 500,
-            fontSize: '13.5px',
-            cursor: 'pointer',
-            marginBottom: '-2px',
-          }}
+          className={`daily-att-pill-tab ${activeFilter === 'urgent' ? 'active' : ''}`}
         >
           Urgent / High Priority
         </button>
@@ -2247,7 +2216,7 @@ function NotificationsPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: '14px', color: '#0f172a' }}>{item.title}</strong>
                       {!item.is_read && (
-                        <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', background: '#3b82f6', color: '#fff', padding: '1px 6px', borderRadius: '4px' }}>
+                        <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', background: '#e0f2fe', color: '#0369a1', padding: '1px 7px', borderRadius: '6px' }}>
                           New
                         </span>
                       )}
@@ -2551,107 +2520,62 @@ function ProfilePage({
       ) : (
         <>
           {/* Compact Profile Identity Bar */}
-          <section className="panel" style={{ padding: '14px 16px', marginBottom: '14px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
-              <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', fontWeight: 700 }}>
+          <section className="ts-employee-card">
+            <div className="ts-employee-left">
+              <div className="ts-avatar">
                 {user.full_name.slice(0, 1).toUpperCase()}
               </div>
-              <div style={{ flex: 1, minWidth: '200px' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                  <strong style={{ fontSize: '16px', color: '#0f172a' }}>{user.full_name}</strong>
-                  <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: '#e0f2fe', color: '#0369a1' }}>
-                    {user.employee_id}
-                  </span>
-                  <StatusBadge status={user.face_enrollment_status} />
-                </div>
-                <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
-                  {user.designation || 'Visiting Faculty'} · {deptName} · {user.email}
-                </p>
+              <div>
+                <div className="ts-employee-name">{user.full_name}</div>
+                <div className="ts-employee-id">Employee ID: {user.employee_id}</div>
               </div>
-              <span
-                style={{
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  padding: '4px 10px',
-                  borderRadius: '8px',
-                  background: hasBankAndPan ? '#dcfce7' : '#fef3c7',
-                  color: hasBankAndPan ? '#15803d' : '#b45309',
-                }}
-              >
-                {hasBankAndPan ? 'Bank & PAN Saved' : 'Bank / PAN Pending'}
-              </span>
+            </div>
+
+            <div className="ts-employee-meta">
+              <div className="ts-meta-col">
+                <span className="ts-meta-label">DESIGNATION</span>
+                <strong className="ts-meta-value">{user.designation || 'Visiting Faculty'}</strong>
+              </div>
+              <div className="ts-meta-col">
+                <span className="ts-meta-label">DEPARTMENT</span>
+                <strong className="ts-meta-value">{deptName}</strong>
+              </div>
+              <div className="ts-meta-col">
+                <span className="ts-meta-label">PAYOUT STATUS</span>
+                <strong className="ts-meta-value" style={{ color: hasBankAndPan ? '#15803d' : '#b45309' }}>
+                  {hasBankAndPan ? 'Bank & PAN Saved' : 'Bank / PAN Pending'}
+                </strong>
+              </div>
             </div>
           </section>
 
           {/* Navigation Tabs */}
-          <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0', marginBottom: '16px', overflowX: 'auto' }}>
+          <div className="daily-att-pill-tabs" style={{ marginBottom: '16px' }}>
             <button
               type="button"
               onClick={() => setActiveTab('personal')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 16px',
-                background: 'none',
-                border: 'none',
-                borderBottom: activeTab === 'personal' ? '3px solid #2563eb' : '3px solid transparent',
-                color: activeTab === 'personal' ? '#2563eb' : '#64748b',
-                fontWeight: activeTab === 'personal' ? 700 : 500,
-                fontSize: '13.5px',
-                cursor: 'pointer',
-                marginBottom: '-2px',
-              }}
+              className={`daily-att-pill-tab ${activeTab === 'personal' ? 'active' : ''}`}
             >
-              <UserRound size={16} />
+              <UserRound size={15} />
               <span>Personal Details</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('bank_pan')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 18px',
-                background: 'none',
-                border: 'none',
-                borderBottom: activeTab === 'bank_pan' ? '3px solid #2563eb' : '3px solid transparent',
-                color: activeTab === 'bank_pan' ? '#2563eb' : '#64748b',
-                fontWeight: activeTab === 'bank_pan' ? 700 : 500,
-                fontSize: '14px',
-                cursor: 'pointer',
-                marginBottom: '-2px',
-              }}
+              className={`daily-att-pill-tab ${activeTab === 'bank_pan' ? 'active' : ''}`}
             >
-              <Landmark size={17} />
-              <span>Bank & PAN Details</span>
-              <span style={{ fontSize: '11px', background: '#dcfce7', color: '#15803d', padding: '1px 6px', borderRadius: '6px', fontWeight: 700 }}>
-                Payouts & TDS
-              </span>
+              <Landmark size={15} />
+              <span>Bank &amp; PAN Details</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('security')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 18px',
-                background: 'none',
-                border: 'none',
-                borderBottom: activeTab === 'security' ? '3px solid #2563eb' : '3px solid transparent',
-                color: activeTab === 'security' ? '#2563eb' : '#64748b',
-                fontWeight: activeTab === 'security' ? 700 : 500,
-                fontSize: '14px',
-                cursor: 'pointer',
-                marginBottom: '-2px',
-              }}
+              className={`daily-att-pill-tab ${activeTab === 'security' ? 'active' : ''}`}
             >
-              <KeyRound size={17} />
-              <span>Security & Password</span>
+              <KeyRound size={15} />
+              <span>Security &amp; Password</span>
             </button>
           </div>
 
@@ -2995,7 +2919,7 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
           lineHeight: 1.5,
         }}
       >
-        <strong>📅 Official Schedule:</strong> Below is your lecture schedule assigned by college administration. All lectures are scheduled for exact dates and will automatically appear on your <strong>Attendance Tracker</strong> for check-in.
+        <strong>Official Schedule:</strong> Below is your lecture schedule assigned by college administration. All lectures are scheduled for exact dates and will automatically appear on your <strong>Dashboard</strong> and <strong>Attendance</strong>.
       </div>
 
       {/* Week Navigator Bar */}
@@ -3073,9 +2997,9 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
       {/* Selected Day's Schedule Section */}
       {currentSelected && (
         <section className="spacious-day-section" style={{ marginTop: '4px' }}>
-          <div className="spacious-day-header" style={currentSelected.isToday ? { borderLeft: '3px solid #2563eb', background: '#eff6ff' } : {}}>
+          <div className="spacious-day-header" style={currentSelected.isToday ? { borderLeft: '3px solid #0284c7', background: '#f0f9ff' } : {}}>
             <div className="spacious-day-header-left">
-              <CalendarDays size={16} style={{ color: currentSelected.isToday ? '#2563eb' : '#64748b' }} />
+              <CalendarDays size={16} style={{ color: currentSelected.isToday ? '#0284c7' : '#64748b' }} />
               <span className="spacious-day-header-title">{currentSelected.day}</span>
               <span className="spacious-day-header-date">{currentSelected.formattedDate} ({currentSelected.isoDate})</span>
               {currentSelected.isToday && <span className="spacious-day-today-tag">TODAY</span>}
@@ -3117,7 +3041,7 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
 
                     <div className="spacious-lec-tags-row">
                       <span className="spacious-lec-tag">
-                        <BookOpen size={13} style={{ color: '#2563eb' }} />
+                        <BookOpen size={13} style={{ color: '#0284c7' }} />
                         <strong>{lecture.course_name || 'BCA'}</strong> {lecture.semester ? `(Sem ${lecture.semester})` : ''}
                       </span>
 

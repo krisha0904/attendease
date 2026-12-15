@@ -12,7 +12,6 @@ import {
   Clock,
   Coffee,
   Download,
-  FileText,
   Gauge,
   Globe,
   Image as ImageIcon,
@@ -27,8 +26,6 @@ import {
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
 import type { User } from './App'
-import { FacultyCorrectionsPage } from './FacultyCorrectionsPage'
-import { AttendanceCorrectionsPage } from './AttendanceCorrectionsPage'
 
 export interface TimelineStep {
   step: number
@@ -102,10 +99,9 @@ function formatReqHours(mins: number): string {
 
 export function DailyAttendanceModule({
   mode,
-  user,
 }: {
   mode: 'user' | 'admin'
-  user: User
+  user?: User
 }) {
   const [startDate, setStartDate] = useState<string>(() => {
     const d = new Date()
@@ -114,7 +110,6 @@ export function DailyAttendanceModule({
   })
   const [endDate, setEndDate] = useState<string>(() => new Date().toISOString().slice(0, 10))
 
-  const [activeTab, setActiveTab] = useState<'daily' | 'regularization' | 'overtime'>('daily')
   const [rows, setRows] = useState<DailyAttendanceRow[]>([])
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string>('')
@@ -168,18 +163,15 @@ export function DailyAttendanceModule({
   }, [mode, startDate, endDate, statusFilter, appliedSearch, deptFilter])
 
   useEffect(() => {
-    if (activeTab !== 'regularization') {
-      void loadRows()
-    }
-  }, [activeTab, loadRows])
+    void loadRows()
+  }, [loadRows])
 
   const filteredRows = useMemo(() => {
-    const base = activeTab === 'overtime' ? rows.filter((r) => r.overtime_minutes > 0) : rows
-    if (sortAsc === null) return base
-    return [...base].sort((a, b) =>
+    if (sortAsc === null) return rows
+    return [...rows].sort((a, b) =>
       sortAsc ? a.full_name.localeCompare(b.full_name) : b.full_name.localeCompare(a.full_name)
     )
-  }, [rows, activeTab, sortAsc])
+  }, [rows, sortAsc])
 
   const totalCount = filteredRows.length
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
@@ -239,49 +231,16 @@ export function DailyAttendanceModule({
           </div>
         </div>
 
-        {/* Top-right Pill Switcher */}
-        <div className="daily-att-pill-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'daily'}
-            className={`daily-att-pill-tab ${activeTab === 'daily' ? 'active' : ''}`}
-            onClick={() => setActiveTab('daily')}
-          >
+        {/* Top-right Daily Attendance Pill */}
+        <div className="daily-att-pill-tabs">
+          <span className="daily-att-pill-tab active">
             <Calendar size={14} />
             <span>Daily Attendance</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'regularization'}
-            className={`daily-att-pill-tab ${activeTab === 'regularization' ? 'active' : ''}`}
-            onClick={() => setActiveTab('regularization')}
-          >
-            <FileText size={14} />
-            <span>Regularization Requests</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'overtime'}
-            className={`daily-att-pill-tab ${activeTab === 'overtime' ? 'active' : ''}`}
-            onClick={() => setActiveTab('overtime')}
-          >
-            <Clock size={14} />
-            <span>Overtime Approvals</span>
-          </button>
+          </span>
         </div>
       </div>
 
-      {activeTab === 'regularization' ? (
-        mode === 'admin' ? (
-          <AttendanceCorrectionsPage />
-        ) : (
-          <FacultyCorrectionsPage user={user} />
-        )
-      ) : (
-        <>
+      <>
           {/* Search & Filter Row */}
           <div className="daily-att-toolbar">
             <form className="daily-att-search-wrap" onSubmit={handleSearchSubmit}>
@@ -433,9 +392,7 @@ export function DailyAttendanceModule({
                   ) : paginatedRows.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="daily-att-empty">
-                        {activeTab === 'overtime'
-                          ? 'No overtime records found in this date range.'
-                          : 'No attendance records found for the selected period.'}
+                        No attendance records found for the selected period.
                       </td>
                     </tr>
                   ) : (
@@ -687,8 +644,7 @@ export function DailyAttendanceModule({
               </select>
             </div>
           </div>
-        </>
-      )}
+      </>
 
       {/* Punch Verification Details Modal */}
       {detailModal && (

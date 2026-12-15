@@ -373,7 +373,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
 
           <div className="spacious-lec-tags-row">
             <span className="spacious-lec-tag">
-              <BookOpen size={13} style={{ color: '#2563eb' }} />
+              <BookOpen size={13} style={{ color: '#0284c7' }} />
               <strong>{lec.course_name || 'BCA'}</strong> {lec.semester ? `(Sem ${lec.semester})` : ''}
             </span>
 
@@ -571,23 +571,23 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
         <article className="user-stat-card stat-upcoming">
           <div className="user-stat-card-top">
             <span className="user-stat-icon">
-              <Clock3 size={21} />
+              <Clock3 size={20} />
             </span>
-            <span className="stat-chip stat-chip-purple">{currentDayName} · Pending</span>
+            <span className="stat-chip stat-chip-blue">{currentDayName} · Pending</span>
           </div>
-          <strong style={{ color: '#7c3aed' }}>{stats?.upcoming_lectures ?? 0}</strong>
+          <strong>{stats?.upcoming_lectures ?? 0}</strong>
           <span className="user-stat-label">{currentDayName}'s Pending Lectures</span>
           <small>Awaiting punch-in window</small>
         </article>
 
         <article className="user-stat-card stat-hours">
           <div className="user-stat-card-top">
-            <span className="user-stat-icon" style={{ color: '#dc2626', background: '#fee2e2' }}>
-              <AlertCircle size={21} />
+            <span className="user-stat-icon">
+              <AlertCircle size={20} />
             </span>
             <span className="stat-chip stat-chip-red">{currentDayName} · Alert</span>
           </div>
-          <strong style={{ color: '#dc2626' }}>{stats?.missed_lectures ?? 0}</strong>
+          <strong>{stats?.missed_lectures ?? 0}</strong>
           <span className="user-stat-label">{currentDayName}'s Missed Lectures</span>
           <small>Window elapsed without punch</small>
         </article>
@@ -595,11 +595,11 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
         <article className="user-stat-card stat-attended">
           <div className="user-stat-card-top">
             <span className="user-stat-icon">
-              <CheckCircle2 size={21} />
+              <CheckCircle2 size={20} />
             </span>
             <span className="stat-chip stat-chip-green">{currentDayName} · Verified</span>
           </div>
-          <strong style={{ color: '#16a34a' }}>{stats?.completed_lectures ?? 0}</strong>
+          <strong>{stats?.completed_lectures ?? 0}</strong>
           <span className="user-stat-label">{currentDayName}'s Completed Lectures</span>
           <small>Punched out successfully</small>
         </article>
@@ -609,8 +609,8 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
       <section className="panel" style={{ marginBottom: '16px' }}>
         <div className="panel-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
           <div>
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16px', color: '#1e293b' }}>
-              <CalendarDays size={18} style={{ color: '#2563eb' }} />
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16px', color: '#0f172a' }}>
+              <CalendarDays size={18} style={{ color: '#0284c7' }} />
               My Timetable & Lecture Schedule
             </h3>
             <p className="muted" style={{ margin: '3px 0 0', fontSize: '11.5px', color: '#64748b' }}>
@@ -654,7 +654,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                     border: 0,
                     borderRadius: '6px',
                     background: timetableMode === 'cards' ? '#fff' : 'transparent',
-                    color: timetableMode === 'cards' ? '#2563eb' : '#64748b',
+                    color: timetableMode === 'cards' ? '#0284c7' : '#64748b',
                     boxShadow: timetableMode === 'cards' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                     cursor: 'pointer',
                     display: 'flex',
@@ -676,7 +676,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                     border: 0,
                     borderRadius: '6px',
                     background: timetableMode === 'table' ? '#fff' : 'transparent',
-                    color: timetableMode === 'table' ? '#2563eb' : '#64748b',
+                    color: timetableMode === 'table' ? '#0284c7' : '#64748b',
                     boxShadow: timetableMode === 'table' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
                     cursor: 'pointer',
                     display: 'flex',
@@ -701,14 +701,14 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
             ======================================================== */}
         {timetableTab === 'today' && (
           <div>
-            <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '10px 14px', borderRadius: '10px', flexWrap: 'wrap', gap: '8px' }}>
+            <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '10px 14px', borderRadius: '10px', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Calendar size={16} style={{ color: '#2563eb' }} />
-                <span style={{ fontSize: '13px', color: '#1e3a8a', fontWeight: 700 }}>
+                <Calendar size={16} style={{ color: '#0284c7' }} />
+                <span style={{ fontSize: '13px', color: '#0f172a', fontWeight: 700 }}>
                   Today: {currentDayName}, {todayFormattedDate}
                 </span>
               </div>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: '#1d4ed8', background: '#dbeafe', padding: '3px 9px', borderRadius: '6px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '3px 9px', borderRadius: '6px' }}>
                 {todayLectures.length} lecture{todayLectures.length === 1 ? '' : 's'} assigned
               </span>
             </div>
@@ -747,7 +747,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                   <tbody>
                     {todayLectures.map((lec) => (
                       <tr key={`${lec.source_type}-${lec.schedule_id}`}>
-                        <td style={{ fontWeight: 800, fontFamily: 'monospace', color: '#1e3a8a' }}>#{lec.lecture_number}</td>
+                        <td style={{ fontWeight: 800, fontFamily: 'monospace', color: '#0369a1' }}>#{lec.lecture_number}</td>
                         <td>
                           <strong style={{ display: 'block', color: '#0f172a', fontSize: '12.5px' }}>{lec.subject}</strong>
                           {lec.is_substitute && (
@@ -758,10 +758,10 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                         <td><span style={{ fontWeight: 600 }}>{lec.division || 'Sec A'}</span></td>
                         <td>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
-                            <MapPin size={12} style={{ color: '#0d9488' }} /> Room {lec.room || '—'}
+                            <MapPin size={12} style={{ color: '#0284c7' }} /> Room {lec.room || '—'}
                           </span>
                         </td>
-                        <td style={{ fontWeight: 700, color: '#1e3a8a', whiteSpace: 'nowrap' }}>{lec.start_time} – {lec.end_time}</td>
+                        <td style={{ fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>{lec.start_time} – {lec.end_time}</td>
                         <td>
                           <span style={{ fontSize: '11px', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '2px 6px', borderRadius: '4px' }}>
                             ⏱ {lec.estimated_duration || '1 hr'}
@@ -769,7 +769,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                         </td>
                         <td style={{ fontFamily: 'monospace', fontSize: '11px', color: '#64748b' }}>{lec.allowed_punch_in_window}</td>
                         <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#16a34a' }}>{lec.punch_in_time || '—'}</td>
-                        <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#2563eb' }}>{lec.punch_out_time || '—'}</td>
+                        <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>{lec.punch_out_time || '—'}</td>
                         <td>{renderStatusBadge(lec.status)}</td>
                         <td style={{ textAlign: 'right' }}>
                           {lec.can_punch_in ? (
@@ -816,7 +816,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
           <div>
             <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '10px 14px', borderRadius: '10px', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Calendar size={16} style={{ color: '#2563eb' }} />
+                <Calendar size={16} style={{ color: '#0284c7' }} />
                 <span style={{ fontSize: '13px', color: '#0f172a', fontWeight: 700 }}>
                   Tomorrow: {tomorrowDayName}, {tomorrowFormattedDate}
                 </span>
@@ -857,16 +857,16 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                   <tbody>
                     {tomorrowLectures.map((lec) => (
                       <tr key={`${lec.source_type}-${lec.schedule_id}`}>
-                        <td style={{ fontWeight: 800, fontFamily: 'monospace', color: '#1e3a8a' }}>#{lec.lecture_number}</td>
+                        <td style={{ fontWeight: 800, fontFamily: 'monospace', color: '#0369a1' }}>#{lec.lecture_number}</td>
                         <td><strong style={{ color: '#0f172a', fontSize: '12.5px' }}>{lec.subject}</strong></td>
                         <td>{lec.course_name || 'BCA'} {lec.semester ? `(Sem ${lec.semester})` : ''}</td>
                         <td><span style={{ fontWeight: 600 }}>{lec.division || 'Sec A'}</span></td>
                         <td>
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 700 }}>
-                            <MapPin size={12} style={{ color: '#0d9488' }} /> Room {lec.room || '—'}
+                            <MapPin size={12} style={{ color: '#0284c7' }} /> Room {lec.room || '—'}
                           </span>
                         </td>
-                        <td style={{ fontWeight: 700, color: '#1e3a8a' }}>{lec.start_time} – {lec.end_time}</td>
+                        <td style={{ fontWeight: 700, color: '#0f172a' }}>{lec.start_time} – {lec.end_time}</td>
                         <td>
                           <span style={{ fontSize: '11px', fontWeight: 700, color: '#0369a1', background: '#e0f2fe', padding: '2px 6px', borderRadius: '4px' }}>
                             ⏱ {lec.estimated_duration || '1 hr'}
@@ -913,7 +913,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                   <section key={currentSelectedDay.day_of_week} className="spacious-day-section">
                     <div className="spacious-day-header">
                       <div className="spacious-day-header-left">
-                        <Calendar size={15} style={{ color: currentSelectedDay.is_today ? '#2563eb' : '#64748b' }} />
+                        <Calendar size={15} style={{ color: currentSelectedDay.is_today ? '#0284c7' : '#64748b' }} />
                         <span className="spacious-day-header-title">{currentSelectedDay.day_name}</span>
                         <span className="spacious-day-header-date">{currentSelectedDay.formatted_date || currentSelectedDay.date}</span>
                         {currentSelectedDay.is_today && <span className="spacious-day-today-tag">TODAY</span>}

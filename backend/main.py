@@ -4543,6 +4543,47 @@ def create_app() -> FastAPI:
             "geofence_radius": campus_loc.geofence_radius if campus_loc else 100.0,
         }
 
+    @app.get("/attendance/daily")
+    def my_daily_attendance(
+        start_date: date | None = None,
+        end_date: date | None = None,
+        status_filter: str = "all",
+        search: str | None = None,
+        user: models.User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ):
+        today = _attendance_now().date()
+        start = start_date or (today - timedelta(days=30))
+        end = end_date or today
+        if end < start or (end - start).days > 366:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attendance date range.")
+        items = _build_daily_attendance_rows(db, user.college_id, [user], start, end, status_filter, search)
+        return {"items": items, "total": len(items)}
+
+    @app.get("/admin/attendance/daily")
+    def admin_daily_attendance(
+        start_date: date | None = None,
+        end_date: date | None = None,
+        department_id: int | None = None,
+        status_filter: str = "all",
+        search: str | None = None,
+        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
+        db: Session = Depends(get_db),
+    ):
+        today = _attendance_now().date()
+        start = start_date or (today - timedelta(days=30))
+        end = end_date or today
+        if end < start or (end - start).days > 366:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attendance date range.")
+        emp_q = db.query(models.User).filter(models.User.college_id == admin.college_id)
+        if admin.role == models.UserRole.HOD:
+            emp_q = emp_q.filter(models.User.department_id == admin.department_id)
+        elif department_id is not None:
+            emp_q = emp_q.filter(models.User.department_id == department_id)
+        employees = emp_q.all()
+        items = _build_daily_attendance_rows(db, admin.college_id, employees, start, end, status_filter, search)
+        return {"items": items, "total": len(items)}
+
     @app.post("/attendance/{action}")
     def perform_attendance_action(
         action: AttendanceAction,
@@ -5096,47 +5137,6 @@ def create_app() -> FastAPI:
 
         rows.sort(key=lambda item: (item["date"], item["punch_in_time"] or ""), reverse=True)
         return rows
-
-    @app.get("/attendance/daily")
-    def my_daily_attendance(
-        start_date: date | None = None,
-        end_date: date | None = None,
-        status_filter: str = "all",
-        search: str | None = None,
-        user: models.User = Depends(get_current_user),
-        db: Session = Depends(get_db),
-    ):
-        today = _attendance_now().date()
-        start = start_date or (today - timedelta(days=30))
-        end = end_date or today
-        if end < start or (end - start).days > 366:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attendance date range.")
-        items = _build_daily_attendance_rows(db, user.college_id, [user], start, end, status_filter, search)
-        return {"items": items, "total": len(items)}
-
-    @app.get("/admin/attendance/daily")
-    def admin_daily_attendance(
-        start_date: date | None = None,
-        end_date: date | None = None,
-        department_id: int | None = None,
-        status_filter: str = "all",
-        search: str | None = None,
-        admin: models.User = Depends(require_roles(*ADMIN_ROLES)),
-        db: Session = Depends(get_db),
-    ):
-        today = _attendance_now().date()
-        start = start_date or (today - timedelta(days=30))
-        end = end_date or today
-        if end < start or (end - start).days > 366:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attendance date range.")
-        emp_q = db.query(models.User).filter(models.User.college_id == admin.college_id)
-        if admin.role == models.UserRole.HOD:
-            emp_q = emp_q.filter(models.User.department_id == admin.department_id)
-        elif department_id is not None:
-            emp_q = emp_q.filter(models.User.department_id == department_id)
-        employees = emp_q.all()
-        items = _build_daily_attendance_rows(db, admin.college_id, employees, start, end, status_filter, search)
-        return {"items": items, "total": len(items)}
 
     @app.get("/attendance/mine")
     def my_attendance(
