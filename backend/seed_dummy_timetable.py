@@ -32,23 +32,9 @@ CLASSROOMS = [
 ]
 
 DAILY_SLOTS = [
-    (time(10, 0), time(11, 0)),
-    (time(11, 0), time(12, 0)),
-    (time(12, 0), time(13, 0)),
-    (time(13, 0), time(14, 0)),
-    (time(14, 0), time(15, 0)),
-    (time(15, 0), time(16, 0)),
+    (time(10, 0), time(11, 30)),
+    (time(13, 30), time(15, 0)),
 ]
-
-# Rotate subject/room indices across Monday (0) through Saturday (5)
-DAY_ROTATIONS = {
-    0: [0, 1, 2, 3, 4, 5],
-    1: [1, 2, 3, 4, 5, 0],
-    2: [2, 3, 4, 5, 0, 1],
-    3: [3, 4, 5, 0, 1, 2],
-    4: [4, 5, 0, 1, 2, 3],
-    5: [5, 0, 1, 2, 3, 4],
-}
 
 
 def seed_for_engine(engine_label: str, session_factory) -> None:
@@ -241,26 +227,27 @@ def seed_for_engine(engine_label: str, session_factory) -> None:
         target_user.account_status = "active"
         db.flush()
 
-        # Assign all 6 subjects to target_user
-        for subj in subject_list:
-            existing_assign = (
-                db.query(models.FacultySubjectAssignment)
-                .filter(
-                    models.FacultySubjectAssignment.college_id == college_id,
-                    models.FacultySubjectAssignment.faculty_id == target_user.id,
-                    models.FacultySubjectAssignment.subject_id == subj.id,
-                )
-                .first()
+        # Assign ONE specific subject to target_user (visiting faculty teaches one dedicated subject)
+        assigned_subject = subject_list[0]
+        assigned_room = classroom_list[0]
+        existing_assign = (
+            db.query(models.FacultySubjectAssignment)
+            .filter(
+                models.FacultySubjectAssignment.college_id == college_id,
+                models.FacultySubjectAssignment.faculty_id == target_user.id,
+                models.FacultySubjectAssignment.subject_id == assigned_subject.id,
             )
-            if not existing_assign:
-                db.add(
-                    models.FacultySubjectAssignment(
-                        college_id=college_id,
-                        faculty_id=target_user.id,
-                        subject_id=subj.id,
-                        academic_year_id=ay.id,
-                    )
+            .first()
+        )
+        if not existing_assign:
+            db.add(
+                models.FacultySubjectAssignment(
+                    college_id=college_id,
+                    faculty_id=target_user.id,
+                    subject_id=assigned_subject.id,
+                    academic_year_id=ay.id,
                 )
+            )
 
         # Ensure default FacultyPaymentRate exists
         rate = (
@@ -300,63 +287,31 @@ def seed_for_engine(engine_label: str, session_factory) -> None:
         db.flush()
 
         created_count = 0
-        for day_idx, rotation in DAY_ROTATIONS.items():
-            for slot_idx, (st, et) in enumerate(DAILY_SLOTS):
-                subj = subject_list[rotation[slot_idx]]
-                room = classroom_list[rotation[slot_idx]]
-                lec_type = "Lab" if subj.subject_type == "Lab" else "Theory"
+        for day_idx in range(6):  # Monday - Saturday
+            for st, et in DAILY_SLOTS:
+                lec_type = "Lab" if assigned_subject.subject_type == "Lab" else "Theory"
                 db.add(
                     models.WeeklyLecture(
                         college_id=college_id,
                         department_id=dept.id,
                         user_id=target_user.id,
-                        subject=subj.name,
-                        subject_id=subj.id,
+                        subject=assigned_subject.name,
+                        subject_id=assigned_subject.id,
                         course_name=course.name,
                         course_id=course.id,
                         academic_year_id=ay.id,
-                        classroom_id=room.id,
-                        semester=subj.semester,
+                        classroom_id=assigned_room.id,
+                        semester=assigned_subject.semester,
                         lecture_type=lec_type,
                         day_of_week=day_idx,
                         start_time=st,
                         end_time=et,
-                        room=room.room_number,
+                        room=assigned_room.room_number,
                         is_active=True,
                         status="scheduled",
                     )
                 )
                 created_count += 1
-
-        # Add immediate late-night verification lectures so punch-in/out can be tested right now
-        extra_verify_slots = [
-            (date(2026, 12, 14), 0, time(23, 30), time(23, 59), subject_list[0], classroom_list[0]),
-            (date(2026, 12, 15), 1, time(0, 0), time(1, 0), subject_list[1], classroom_list[1]),
-        ]
-        for ld, dow, st, et, subj, room in extra_verify_slots:
-            db.add(
-                models.WeeklyLecture(
-                    college_id=college_id,
-                    department_id=dept.id,
-                    user_id=target_user.id,
-                    subject=subj.name,
-                    subject_id=subj.id,
-                    course_name=course.name,
-                    course_id=course.id,
-                    academic_year_id=ay.id,
-                    classroom_id=room.id,
-                    semester=subj.semester,
-                    lecture_type="Theory",
-                    lecture_date=ld,
-                    day_of_week=dow,
-                    start_time=st,
-                    end_time=et,
-                    room=room.room_number,
-                    is_active=True,
-                    status="scheduled",
-                )
-            )
-            created_count += 1
 
         db.commit()
         print(

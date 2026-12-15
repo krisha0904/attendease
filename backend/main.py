@@ -407,6 +407,7 @@ class FacultyAvailabilityReview(BaseModel):
 
 
 class UserProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
     phone: str | None = None
     address: str | None = None
     gender: str | None = None
@@ -2236,9 +2237,52 @@ def _auto_sync_missing_columns(target_engine):
             if "college_locations" in existing_tables:
                 try:
                     conn.execute(text("UPDATE college_locations SET min_gps_accuracy = 300.0 WHERE min_gps_accuracy IS NULL OR min_gps_accuracy <= 50.0"))
+                    conn.execute(text("UPDATE college_locations SET name = 'Main Campus' WHERE LOWER(name) LIKE '%apex%'"))
                     conn.commit()
                 except Exception as ex:
-                    logger.warning(f"Could not update legacy min_gps_accuracy default: {ex}")
+                    logger.warning(f"Could not update college_locations defaults: {ex}")
+
+            if "colleges" in existing_tables:
+                try:
+                    conn.execute(text("UPDATE colleges SET name = 'AttendEase College Campus', code = 'ATTENDEASE' WHERE LOWER(name) LIKE '%apex%'"))
+                    conn.execute(text("UPDATE colleges SET email = 'info@attendease.edu', website = 'https://attendease.edu' WHERE LOWER(email) LIKE '%apex.edu%' OR LOWER(website) LIKE '%apex.edu%'"))
+                    conn.commit()
+                except Exception as ex:
+                    logger.warning(f"Could not update colleges branding: {ex}")
+
+            if "weekly_lectures" in existing_tables and not is_sqlite:
+                # One specific subject per visiting faculty & max 2 active lectures per day (skip in in-memory unit-test sqlite)
+                try:
+                    rows = conn.execute(text(
+                        "SELECT id, college_id, user_id, day_of_week, subject, start_time FROM weekly_lectures "
+                        "WHERE is_active = 1 AND (status IS NULL OR status != 'cancelled') "
+                        "ORDER BY user_id, day_of_week, start_time, id"
+                    )).fetchall()
+                    from collections import defaultdict, Counter
+                    fac_subj_counts = defaultdict(Counter)
+                    fac_rows = defaultdict(list)
+                    for r in rows:
+                        key = (r[1], r[2])
+                        fac_subj_counts[key][(r[4] or "").strip()] += 1
+                        fac_rows[key].append(r)
+                    deactivate_ids = []
+                    for key, rlist in fac_rows.items():
+                        primary_subj = fac_subj_counts[key].most_common(1)[0][0]
+                        day_kept = defaultdict(int)
+                        for r in rlist:
+                            rid, _, _, dow, subj, _ = r
+                            if (subj or "").strip().lower() != primary_subj.lower():
+                                deactivate_ids.append(rid)
+                            elif day_kept[dow] >= 2:
+                                deactivate_ids.append(rid)
+                            else:
+                                day_kept[dow] += 1
+                    if deactivate_ids:
+                        ids_csv = ",".join(str(int(x)) for x in deactivate_ids)
+                        conn.execute(text(f"UPDATE weekly_lectures SET is_active = 0 WHERE id IN ({ids_csv})"))
+                        conn.commit()
+                except Exception as ex:
+                    logger.warning(f"Could not normalize weekly_lectures limits: {ex}")
     except Exception as e:
         logger.warning(f"Auto-sync columns check error: {e}")
 
@@ -3599,6 +3643,11 @@ def create_app() -> FastAPI:
         user: models.User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ):
+        if payload.full_name is not None:
+            cleaned_name = payload.full_name.strip()
+            if not cleaned_name:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Full name cannot be empty.")
+            user.full_name = cleaned_name
         if payload.phone is not None:
             user.phone = payload.phone.strip() or None
         if payload.address is not None:
@@ -3612,13 +3661,31 @@ def create_app() -> FastAPI:
         if payload.experience_years is not None:
             user.experience_years = payload.experience_years
         if payload.pan_number is not None:
-            user.pan_number = payload.pan_number.strip().upper() or None
+            pan_val = payload.pan_number.strip().upper()
+            if pan_val and not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]$", pan_val):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid PAN card format. Expected 10 alphanumeric characters (e.g. ABCDE1234F).",
+                )
+            user.pan_number = pan_val or None
         if payload.bank_name is not None:
             user.bank_name = payload.bank_name.strip() or None
         if payload.bank_account_no is not None:
-            user.bank_account_no = payload.bank_account_no.strip() or None
+            acct_val = payload.bank_account_no.strip()
+            if acct_val and (len(acct_val) < 6 or len(acct_val) > 24 or not re.match(r"^[A-Za-z0-9\- ]+$", acct_val)):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid bank account number. Expected 6 to 24 digits/characters.",
+                )
+            user.bank_account_no = acct_val or None
         if payload.bank_ifsc is not None:
-            user.bank_ifsc = payload.bank_ifsc.strip().upper() or None
+            ifsc_val = payload.bank_ifsc.strip().upper()
+            if ifsc_val and not re.match(r"^[A-Z]{4}0[A-Z0-9]{6}$", ifsc_val):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid IFSC code format. Expected 11 characters (e.g. SBIN0001234).",
+                )
+            user.bank_ifsc = ifsc_val or None
         if payload.bank_branch is not None:
             user.bank_branch = payload.bank_branch.strip() or None
         if payload.upi_id is not None:
@@ -5755,7 +5822,7 @@ def create_app() -> FastAPI:
                 "geofence_radius": campus_loc.geofence_radius if campus_loc else 100.0,
                 "campus_latitude": campus_loc.latitude if campus_loc else 23.0225,
                 "campus_longitude": campus_loc.longitude if campus_loc else 72.5714,
-                "campus_name": campus_loc.name if campus_loc else "Apex Main Campus",
+                "campus_name": campus_loc.name if campus_loc else "Main Campus",
             }
         }
 
@@ -7645,6 +7712,27 @@ def create_app() -> FastAPI:
             if room_obj:
                 room_val = f"{room_obj.building} - {room_obj.room_number}" if room_obj.building else room_obj.room_number
 
+        # 0. Visiting Faculty Rule: 1 specific subject per faculty & max 2 lectures per day
+        other_active_lecs = db.query(models.WeeklyLecture).filter(
+            models.WeeklyLecture.college_id == admin.college_id,
+            models.WeeklyLecture.user_id == teacher.id,
+            models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
+        ).all()
+        if any(lec.subject.strip().lower() != subject_title.lower() for lec in other_active_lecs):
+            existing_subj = other_active_lecs[0].subject
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Single-Subject Rule: {teacher.full_name} is assigned to '{existing_subj}'. Each visiting faculty teaches only one specific subject.",
+            )
+        same_day_count = sum(1 for lec in other_active_lecs if lec.day_of_week == payload.day_of_week)
+        if same_day_count >= 2:
+            day_str = WEEKDAY_NAMES[payload.day_of_week] if 0 <= payload.day_of_week < len(WEEKDAY_NAMES) else f"Day {payload.day_of_week}"
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Daily Limit: {teacher.full_name} already has 2 lectures on {day_str}. Maximum 2 lectures per day are allowed.",
+            )
+
         # 1. Conflict Check: Faculty overlap
         fac_collision = db.query(models.WeeklyLecture).filter(
             models.WeeklyLecture.college_id == admin.college_id,
@@ -7762,6 +7850,34 @@ def create_app() -> FastAPI:
             ).first()
             if rm_obj:
                 target_room = f"{rm_obj.building} - {rm_obj.room_number}" if rm_obj.building else rm_obj.room_number
+
+        # Resolve target subject for single-subject & daily cap validation
+        target_subject = lecture.subject
+        if payload.subject_id is not None:
+            sub_chk = db.query(models.Subject).filter(models.Subject.id == payload.subject_id, models.Subject.college_id == admin.college_id).first()
+            if sub_chk:
+                target_subject = sub_chk.name
+        elif payload.subject is not None:
+            target_subject = payload.subject.strip()
+
+        fac_other_lecs = db.query(models.WeeklyLecture).filter(
+            models.WeeklyLecture.id != lecture.id,
+            models.WeeklyLecture.college_id == admin.college_id,
+            models.WeeklyLecture.user_id == target_user_id,
+            models.WeeklyLecture.is_active.is_(True),
+            or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
+        ).all()
+        if any(lec.subject.strip().lower() != target_subject.lower() for lec in fac_other_lecs):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Single-Subject Rule: Faculty is already assigned to '{fac_other_lecs[0].subject}'. Each visiting faculty teaches only one specific subject.",
+            )
+        if sum(1 for lec in fac_other_lecs if lec.day_of_week == target_day) >= 2:
+            day_str = WEEKDAY_NAMES[target_day] if 0 <= target_day < len(WEEKDAY_NAMES) else f"Day {target_day}"
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Daily Limit: Maximum 2 lectures per day per visiting faculty are allowed ({day_str}).",
+            )
 
         # 1. Faculty conflict check (exclude this lecture)
         fac_coll = db.query(models.WeeklyLecture).filter(

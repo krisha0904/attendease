@@ -374,7 +374,7 @@ export function AdminRolesPage() {
                       value={newEmail}
                       onChange={(e) => setNewEmail(e.target.value)}
                       required
-                      placeholder="alan.turing@apex.edu"
+                      placeholder="alan.turing@attendease.edu"
                     />
                   </label>
                   <label>

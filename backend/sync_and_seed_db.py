@@ -73,12 +73,12 @@ db = Session()
 college = db.query(models.College).first()
 if not college:
     college = models.College(
-        name="Apex Institute of Technology",
-        code="APEX-INST",
+        name="AttendEase College Campus",
+        code="ATTENDEASE-INST",
         address="100 Academic Avenue, Tech City, Gujarat 380009",
         phone="+91 79 2397 5000",
-        email="info@apex.edu",
-        website="https://apex.edu",
+        email="info@attendease.edu",
+        website="https://attendease.edu",
         timezone="Asia/Kolkata",
         subscription_plan="enterprise",
         is_active=True,
@@ -87,12 +87,12 @@ if not college:
     db.commit()
     db.refresh(college)
 else:
-    college.name = "Apex Institute of Technology"
-    college.code = "APEX-INST"
+    college.name = "AttendEase College Campus"
+    college.code = "ATTENDEASE-INST"
     college.address = "100 Academic Avenue, Tech City, Gujarat 380009"
     college.phone = "+91 79 2397 5000"
-    college.email = "info@apex.edu"
-    college.website = "https://apex.edu"
+    college.email = "info@attendease.edu"
+    college.website = "https://attendease.edu"
     college.timezone = "Asia/Kolkata"
     db.commit()
 
@@ -101,7 +101,7 @@ loc = db.query(models.CollegeLocation).filter(models.CollegeLocation.college_id 
 if not loc:
     loc = models.CollegeLocation(
         college_id=college.id,
-        name="Apex Institute Main Campus",
+        name="Main Campus",
         latitude=23.022500,
         longitude=72.571400,
         geofence_radius=100.0,
@@ -245,7 +245,7 @@ for s_name, s_code, sem, cred, s_type in subjects_data:
 users_data = [
     {
         "full_name": "Campus Administrator",
-        "email": "admin@apex.edu",
+        "email": "admin@attendease.edu",
         "username": "admin_super",
         "employee_id": "ADM-001",
         "role": models.UserRole.SUPER_ADMIN,
@@ -255,7 +255,7 @@ users_data = [
     },
     {
         "full_name": "Dr. Arvind Mehta",
-        "email": "hod.cse@apex.edu",
+        "email": "hod.cse@attendease.edu",
         "username": "hod_cse",
         "employee_id": "HOD-CSE-01",
         "role": models.UserRole.HOD,
@@ -265,27 +265,27 @@ users_data = [
     },
     {
         "full_name": "Dr. Rajesh Sharma",
-        "email": "rajesh.sharma@apex.edu",
+        "email": "rajesh.sharma@attendease.edu",
         "username": "rajesh.sharma",
         "employee_id": "VF-2025-001",
         "role": models.UserRole.FACULTY,
         "dept_code": "CSE",
         "designation": "Visiting Professor",
         "password": "Password@123",
-        "specialization": "Data Structures & Cloud Architecture",
+        "specialization": "Data Structures",
         "qualification": "Ph.D. Computer Science",
         "experience_years": 14.5,
     },
     {
         "full_name": "Prof. Anita Desai",
-        "email": "anita.desai@apex.edu",
+        "email": "anita.desai@attendease.edu",
         "username": "anita.desai",
         "employee_id": "VF-2025-002",
         "role": models.UserRole.FACULTY,
         "dept_code": "CSE",
         "designation": "Adjunct Professor",
         "password": "Password@123",
-        "specialization": "Machine Learning & AI",
+        "specialization": "Machine Learning",
         "qualification": "M.Tech Software Engineering",
         "experience_years": 8.0,
     },
@@ -365,12 +365,15 @@ if not rate:
     ))
     db.commit()
 
-# Setup Weekly Lecture Timetable
+# Setup Weekly Lecture Timetable (1 subject per visiting faculty, 2 lectures/day max)
 for fid, s_code, r_num, dow, st, et in [
     (user_map["rajesh.sharma"].id, "CS-301", "LH-101", 0, time(9, 30), time(11, 0)),
-    (user_map["anita.desai"].id, "CS-501", "LAB-201", 0, time(11, 30), time(13, 0)),
-    (user_map["rajesh.sharma"].id, "CS-502", "LH-102", 1, time(10, 0), time(11, 30)),
+    (user_map["rajesh.sharma"].id, "CS-301", "LH-101", 0, time(13, 30), time(15, 0)),
     (user_map["rajesh.sharma"].id, "CS-301", "LH-101", 2, time(9, 30), time(11, 0)),
+    (user_map["rajesh.sharma"].id, "CS-301", "LH-101", 2, time(13, 30), time(15, 0)),
+    (user_map["anita.desai"].id, "CS-501", "LAB-201", 0, time(11, 30), time(13, 0)),
+    (user_map["anita.desai"].id, "CS-501", "LAB-201", 0, time(14, 0), time(15, 30)),
+    (user_map["anita.desai"].id, "CS-501", "LAB-201", 3, time(11, 30), time(13, 0)),
     (user_map["anita.desai"].id, "CS-501", "LAB-201", 3, time(14, 0), time(15, 30)),
 ]:
     s_obj = subj_map[s_code]
@@ -466,8 +469,8 @@ db.commit()
 print("\n" + "=" * 60)
 print("DATABASE FULLY SYNCHRONIZED AND INSTITUTIONAL DATA SEEDED!")
 print(f"College: {college.name} ({college.code})")
-print(f"Super Admin Login:  admin@apex.edu  /  Password@123  (Username: admin_super)")
-print(f"Department HOD:     hod.cse@apex.edu / Password@123  (Username: hod_cse)")
-print(f"Visiting Faculty:   rajesh.sharma@apex.edu / Password@123")
-print(f"Visiting Faculty:   anita.desai@apex.edu / Password@123")
+print(f"Super Admin Login:  admin@attendease.edu  /  Password@123  (Username: admin_super)")
+print(f"Department HOD:     hod.cse@attendease.edu / Password@123  (Username: hod_cse)")
+print(f"Visiting Faculty:   rajesh.sharma@attendease.edu / Password@123")
+print(f"Visiting Faculty:   anita.desai@attendease.edu / Password@123")
 print("=" * 60)

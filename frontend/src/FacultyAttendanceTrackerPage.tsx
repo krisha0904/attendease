@@ -3,17 +3,10 @@ import {
   AlertCircle,
   AlertTriangle,
   Calendar,
-  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Coffee,
-  DoorOpen,
-  Fingerprint,
-  Hourglass,
-  LogOut,
-  MapPin,
   RefreshCw,
 } from 'lucide-react'
 import { api, errorMessage } from './api'
@@ -360,92 +353,37 @@ export function FacultyAttendanceTrackerPage({ user }: { user: User }) {
         }}
       >
 
-        {/* LEFT COLUMN: 12 Metric Cards */}
+        {/* LEFT COLUMN: Core Attendance Metric Cards */}
         <div>
-          {/* 12 Visiting Faculty Metric Cards Grid */}
           <div className="mobile-tracker-grid">
-            {/* Card 1: Scheduled Lectures */}
             <div className="mobile-tracker-card" style={{ background: '#e0f2fe', color: '#0284c7' }}>
               <strong>{metrics.scheduledLectures}</strong>
               <span>Scheduled Lectures</span>
               <Calendar size={15} className="card-icon" />
             </div>
 
-            {/* Card 2: Completed Lectures */}
             <div className="mobile-tracker-card" style={{ background: '#dcfce7', color: '#16a34a' }}>
               <strong>{metrics.completedLectures}</strong>
               <span>Completed Lectures</span>
               <CheckCircle2 size={15} className="card-icon" />
             </div>
 
-            {/* Card 3: Upcoming Lectures */}
             <div className="mobile-tracker-card" style={{ background: '#f3e8ff', color: '#7e22ce' }}>
               <strong>{metrics.upcomingLectures}</strong>
               <span>Upcoming Lectures</span>
               <Clock size={15} className="card-icon" />
             </div>
 
-            {/* Card 4: Absent Lectures */}
             <div className="mobile-tracker-card" style={{ background: '#fee2e2', color: '#dc2626' }}>
               <strong>{metrics.missedLectures}</strong>
               <span>Absent Lectures</span>
               <AlertTriangle size={15} className="card-icon" />
             </div>
 
-            {/* Card 5: Late Arrivals */}
             <div className="mobile-tracker-card" style={{ background: '#fef3c7', color: '#d97706' }}>
               <strong>{metrics.lateIn}</strong>
               <span>Late Arrivals</span>
               <Clock size={15} className="card-icon" />
-            </div>
-
-            {/* Card 6: Missing Punch-Out */}
-            <div className="mobile-tracker-card" style={{ background: '#ffedd5', color: '#ea580c' }}>
-              <strong>{metrics.missingPunchout}</strong>
-              <span>Missing Punch-Out</span>
-              <LogOut size={15} className="card-icon" />
-            </div>
-
-            {/* Card 7: Biometric Verified */}
-            <div className="mobile-tracker-card" style={{ background: '#d1fae5', color: '#059669' }}>
-              <strong>{metrics.biometricCompliancePct}%</strong>
-              <span>Biometric Verified</span>
-              <Fingerprint size={15} className="card-icon" />
-            </div>
-
-            {/* Card 8: Campus Geofence */}
-            <div className="mobile-tracker-card" style={{ background: '#e0f2fe', color: '#0284c7' }}>
-              <strong>{metrics.geofenceCompliancePct}%</strong>
-              <span>Campus Geofence</span>
-              <MapPin size={15} className="card-icon" />
-            </div>
-
-            {/* Card 9: Additional Sessions */}
-            <div className="mobile-tracker-card" style={{ background: '#e0e7ff', color: '#4338ca' }}>
-              <strong>{metrics.additionalSessions}</strong>
-              <span>Additional Sessions</span>
-              <DoorOpen size={15} className="card-icon" />
-            </div>
-
-            {/* Card 10: College Holidays */}
-            <div className="mobile-tracker-card" style={{ background: '#ede9fe', color: '#6d28d9' }}>
-              <strong>{metrics.holidays}</strong>
-              <span>College Holidays</span>
-              <Coffee size={15} className="card-icon" />
-            </div>
-
-            {/* Card 11: Weekly Offs */}
-            <div className="mobile-tracker-card" style={{ background: '#f1f5f9', color: '#475569' }}>
-              <strong>{metrics.weekOffs}</strong>
-              <span>Weekly Offs</span>
-              <CalendarDays size={15} className="card-icon" />
-            </div>
-
-            {/* Card 12: Remaining Hours */}
-            <div className="mobile-tracker-card" style={{ background: '#fef9c3', color: '#ca8a04' }}>
-              <strong>{metrics.remainingHours}</strong>
-              <span>Remaining Hours</span>
-              <Hourglass size={15} className="card-icon" />
             </div>
           </div>
         </div>

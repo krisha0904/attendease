@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
-  BookOpen, CalendarPlus, CircleHelp, Clock3, Eye, FileEdit, FileSpreadsheet, Fingerprint, Landmark, MapPin,
-  KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, Settings, ShieldCheck, Trash2, UserCheck, UserRound, Users, X,
+  BookOpen, CalendarPlus, CircleHelp, Clock3, Eye, FileSpreadsheet, Fingerprint, Landmark, MapPin,
+  KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
 import { useClock, useReloadable } from './hooks'
@@ -11,8 +11,6 @@ import { AdminViewDispatcher } from './AdminViewDispatcher'
 import { FacultyDashboardPage } from './FacultyDashboardPage'
 import { FacultyAttendanceTrackerPage } from './FacultyAttendanceTrackerPage'
 import { FacultyBiometricsPage } from './FacultyBiometricsPage'
-import { FacultyAvailabilityPage } from './FacultyAvailabilityPage'
-import { FacultyCorrectionsPage } from './FacultyCorrectionsPage'
 import { TimesheetPage } from './TimesheetPage'
 import { PunchVerificationModal, type PunchActionType, type PunchSuccessResult } from './PunchVerificationModal'
 import { useBlinkCapture } from './useBlinkCapture'
@@ -170,13 +168,10 @@ const staffNavigation: NavItem[] = [
   { key: 'attendance_tracker', label: 'Attendance Tracker', icon: Clock3 },
   { key: 'timesheet', label: 'Timesheet', icon: FileSpreadsheet },
   { key: 'additional_lectures', label: 'Additional Lecture', icon: CalendarPlus },
-  { key: 'availability', label: 'Availability', icon: UserCheck },
-  { key: 'attendance_corrections', label: 'Corrections', icon: FileEdit },
   { key: 'enrollment', label: 'Face Verification', icon: Fingerprint },
   { key: 'directory', label: 'Directory', icon: Users },
   { key: 'notifications', label: 'Notifications', icon: Bell },
   { key: 'profile', label: 'My Profile', icon: UserRound },
-  { key: 'settings', label: 'Settings', icon: Settings },
 ]
 const managerNavigation: NavItem[] = [
   { key: 'Dasboard ', label: 'Dashboard', icon: LayoutDashboard },
@@ -2356,18 +2351,23 @@ function DirectoryPage() {
   )
 }
 
-function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab?: 'personal' | 'bank_pan' | 'security' }) {
+function ProfilePage({
+  user,
+  onUserUpdate,
+  initialTab = 'personal',
+}: {
+  user: User
+  onUserUpdate?: (u: User) => void
+  initialTab?: 'personal' | 'bank_pan' | 'security'
+}) {
   const [activeTab, setActiveTab] = useState<'personal' | 'bank_pan' | 'security'>(initialTab)
   const [profileData, setProfileData] = useState<any>(null)
   const [loadingProfile, setLoadingProfile] = useState(true)
 
-  // Personal & Academic State
+  // Personal & Contact State
+  const [fullName, setFullName] = useState(user.full_name || '')
   const [phone, setPhone] = useState('')
   const [gender, setGender] = useState('')
-  const [address, setAddress] = useState('')
-  const [qualification, setQualification] = useState('')
-  const [specialization, setSpecialization] = useState('')
-  const [experienceYears, setExperienceYears] = useState<number | ''>('')
 
   // Bank & Tax State
   const [panNumber, setPanNumber] = useState('')
@@ -2394,12 +2394,9 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
     try {
       const data = await fetchJson<any>('/user/profile')
       setProfileData(data)
+      setFullName(data.full_name || user.full_name || '')
       setPhone(data.phone || '')
       setGender(data.gender || '')
-      setAddress(data.address || '')
-      setQualification(data.qualification || '')
-      setSpecialization(data.specialization || '')
-      setExperienceYears(data.experience_years !== null && data.experience_years !== undefined ? data.experience_years : '')
       setPanNumber(data.pan_number || '')
       setBankName(data.bank_name || '')
       setBankAccountNo(data.bank_account_no || '')
@@ -2409,11 +2406,9 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
       setUpiId(data.upi_id || '')
     } catch (err) {
       console.error('Failed to load full profile, fallback to user', err)
+      setFullName(user.full_name || '')
       setPhone(user.phone || '')
       setGender(user.gender || '')
-      setAddress(user.address || '')
-      setQualification(user.qualification || '')
-      setSpecialization(user.specialization || '')
       setPanNumber(user.pan_number || '')
       setBankName(user.bank_name || '')
       setBankAccountNo(user.bank_account_no || '')
@@ -2435,16 +2430,21 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
     setBusy(true)
     setError('')
     setMessage('')
+    const trimmedName = fullName.trim()
+    if (!trimmedName || trimmedName.length < 2) {
+      setError('Full name must be at least 2 characters.')
+      setBusy(false)
+      return
+    }
     try {
-      await api.put('/user/profile', {
-        phone: phone || null,
+      const { data: updated } = await api.put('/user/profile', {
+        full_name: trimmedName,
+        phone: phone.trim() || null,
         gender: gender || null,
-        address: address || null,
-        qualification: qualification || null,
-        specialization: specialization || null,
-        experience_years: experienceYears !== '' ? Number(experienceYears) : null,
       })
-      setMessage('Personal and academic details saved successfully.')
+      saveUser(updated)
+      onUserUpdate?.(updated)
+      setMessage('Profile details updated successfully.')
       void loadProfile()
     } catch (err) {
       setError(errorMessage(err))
@@ -2459,22 +2459,36 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
     setError('')
     setMessage('')
 
-    // Basic PAN validation
+    // PAN format check
     if (panNumber.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/i.test(panNumber.trim())) {
       setError('Invalid PAN Card format. Expected 10 alphanumeric characters (e.g. ABCDE1234F).')
       setBusy(false)
       return
     }
 
+    // IFSC format check
+    if (bankIfsc.trim() && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(bankIfsc.trim())) {
+      setError('Invalid IFSC Code format. Expected 11 characters (e.g. SBIN0001234).')
+      setBusy(false)
+      return
+    }
+
+    // Account number check
+    if (bankAccountNo.trim() && (bankAccountNo.trim().length < 6 || bankAccountNo.trim().length > 24)) {
+      setError('Bank account number must be between 6 and 24 characters.')
+      setBusy(false)
+      return
+    }
+
     // Account number match
-    if (confirmAccountNo && bankAccountNo !== confirmAccountNo) {
+    if (bankAccountNo.trim() !== confirmAccountNo.trim()) {
       setError('Bank account numbers do not match. Please re-enter carefully.')
       setBusy(false)
       return
     }
 
     try {
-      await api.put('/user/profile', {
+      const { data: updated } = await api.put('/user/profile', {
         pan_number: panNumber.trim().toUpperCase() || null,
         bank_name: bankName.trim() || null,
         bank_account_no: bankAccountNo.trim() || null,
@@ -2482,7 +2496,8 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
         bank_branch: bankBranch.trim() || null,
         upi_id: upiId.trim() || null,
       })
-      setMessage('Bank and PAN remuneration details updated. Accounts team can now verify your payout details.')
+      saveUser(updated)
+      setMessage('Bank and PAN details updated successfully.')
       void loadProfile()
     } catch (err) {
       setError(errorMessage(err))
@@ -2519,14 +2534,14 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
   }
 
   const deptName = profileData?.department_name || (user as any).department || 'Computer Engineering'
-  const collegeName = profileData?.college_name || user.college_name || 'AttendEase College Campus'
+  const hasBankAndPan = Boolean(panNumber.trim() && bankName.trim() && bankAccountNo.trim() && bankIfsc.trim())
 
   return (
     <div className="page-content">
       <PageHeading
-        eyebrow="ACCOUNT & SETTINGS"
+        eyebrow="FACULTY ACCOUNT"
         title="My Profile"
-        description="Manage your faculty credentials, bank disbursement accounts, and security settings."
+        description="View your institutional details, update bank & PAN details for payouts, or change your password."
       />
 
       {error && <ErrorBanner message={error} />}
@@ -2536,34 +2551,41 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
         <Loading />
       ) : (
         <>
-          {/* Hero Profile Summary Card */}
-          <section className="panel" style={{ padding: '20px', borderRadius: '14px', background: 'linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%)', border: '1px solid #cbd5e1', marginBottom: '20px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '20px' }}>
-              <div style={{ width: '64px', height: '64px', borderRadius: '50%', background: '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '26px', fontWeight: 800, boxShadow: '0 4px 10px rgba(37,99,235,0.25)' }}>
+          {/* Compact Profile Identity Bar */}
+          <section className="panel" style={{ padding: '14px 16px', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '14px' }}>
+              <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', fontWeight: 700 }}>
                 {user.full_name.slice(0, 1).toUpperCase()}
               </div>
-              <div style={{ flex: 1, minWidth: '220px' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
-                  <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800, color: '#0f172a' }}>{user.full_name}</h2>
-                  <span style={{ fontSize: '12px', fontWeight: 700, padding: '3px 10px', borderRadius: '12px', background: '#e0f2fe', color: '#0369a1' }}>
+              <div style={{ flex: 1, minWidth: '200px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                  <strong style={{ fontSize: '16px', color: '#0f172a' }}>{user.full_name}</strong>
+                  <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: '#e0f2fe', color: '#0369a1' }}>
                     {user.employee_id}
                   </span>
                   <StatusBadge status={user.face_enrollment_status} />
                 </div>
-                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#475569', fontWeight: 500 }}>
-                  {user.designation || 'Visiting Faculty'} · {deptName} · {collegeName}
+                <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                  {user.designation || 'Visiting Faculty'} · {deptName} · {user.email}
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <span style={{ fontSize: '12px', color: '#64748b', background: '#fff', border: '1px solid #e2e8f0', padding: '6px 12px', borderRadius: '8px', fontWeight: 600 }}>
-                  Role: {statusLabel(user.role)}
-                </span>
-              </div>
+              <span
+                style={{
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  padding: '4px 10px',
+                  borderRadius: '8px',
+                  background: hasBankAndPan ? '#dcfce7' : '#fef3c7',
+                  color: hasBankAndPan ? '#15803d' : '#b45309',
+                }}
+              >
+                {hasBankAndPan ? 'Bank & PAN Saved' : 'Bank / PAN Pending'}
+              </span>
             </div>
           </section>
 
           {/* Navigation Tabs */}
-          <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0', marginBottom: '20px', overflowX: 'auto' }}>
+          <div style={{ display: 'flex', gap: '8px', borderBottom: '2px solid #e2e8f0', marginBottom: '16px', overflowX: 'auto' }}>
             <button
               type="button"
               onClick={() => setActiveTab('personal')}
@@ -2571,19 +2593,19 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                padding: '10px 18px',
+                padding: '10px 16px',
                 background: 'none',
                 border: 'none',
                 borderBottom: activeTab === 'personal' ? '3px solid #2563eb' : '3px solid transparent',
                 color: activeTab === 'personal' ? '#2563eb' : '#64748b',
                 fontWeight: activeTab === 'personal' ? 700 : 500,
-                fontSize: '14px',
+                fontSize: '13.5px',
                 cursor: 'pointer',
                 marginBottom: '-2px',
               }}
             >
-              <UserRound size={17} />
-              <span>Personal & Academic</span>
+              <UserRound size={16} />
+              <span>Personal Details</span>
             </button>
 
             <button
@@ -2634,34 +2656,36 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
             </button>
           </div>
 
-          {/* TAB 1: PERSONAL & ACADEMIC */}
+          {/* TAB 1: PERSONAL DETAILS */}
           {activeTab === 'personal' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <section className="panel">
                 <div className="panel-heading">
                   <div>
-                    <h3>Official College Record</h3>
-                    <p className="muted">Assigned administrative identifiers managed by the registrar.</p>
+                    <h3>Faculty &amp; Contact Information</h3>
+                    <p className="muted">Core faculty record and contact preferences.</p>
                   </div>
                 </div>
-                <div className="profile-details-grid">
+                <div className="profile-details-grid" style={{ marginBottom: '16px' }}>
                   <div><span>Full Name</span><strong>{user.full_name}</strong></div>
                   <div><span>Employee ID</span><strong>{user.employee_id}</strong></div>
                   <div><span>Official Email</span><strong>{user.email}</strong></div>
                   <div><span>Department</span><strong>{deptName}</strong></div>
                   <div><span>Designation</span><strong>{user.designation || 'Visiting Faculty'}</strong></div>
-                  <div><span>Institutional Scope</span><strong>{collegeName}</strong></div>
-                </div>
-              </section>
-
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <h3>Academic & Contact Information</h3>
-                    <p className="muted">Keep your qualifications, contact number, and academic background up-to-date.</p>
-                  </div>
                 </div>
                 <form className="form-grid" onSubmit={(e) => void handleSavePersonal(e)}>
+                  <label>
+                    Full Name
+                    <input
+                      type="text"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      minLength={2}
+                      maxLength={150}
+                      required
+                    />
+                  </label>
+
                   <label>
                     Contact Phone Number
                     <input
@@ -2682,48 +2706,8 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
                     </select>
                   </label>
 
-                  <label>
-                    Highest Qualification
-                    <input
-                      value={qualification}
-                      onChange={(e) => setQualification(e.target.value)}
-                      placeholder="e.g. M.Tech in Computer Engineering, Ph.D."
-                    />
-                  </label>
-
-                  <label>
-                    Area of Specialization
-                    <input
-                      value={specialization}
-                      onChange={(e) => setSpecialization(e.target.value)}
-                      placeholder="e.g. Artificial Intelligence, Cloud Computing"
-                    />
-                  </label>
-
-                  <label>
-                    Teaching Experience (Years)
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={experienceYears}
-                      onChange={(e) => setExperienceYears(e.target.value === '' ? '' : Number(e.target.value))}
-                      placeholder="e.g. 5.5"
-                    />
-                  </label>
-
-                  <label className="full-field">
-                    Residential Address
-                    <textarea
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      rows={2}
-                      placeholder="Permanent / Correspondence address for official correspondence"
-                    />
-                  </label>
-
                   {profileData?.assigned_subjects && profileData.assigned_subjects.length > 0 && (
-                    <div className="full-field" style={{ marginTop: '6px' }}>
+                    <div className="full-field" style={{ marginTop: '4px' }}>
                       <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '6px' }}>
                         Assigned Teaching Subjects
                       </span>
@@ -2748,9 +2732,9 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
                     </div>
                   )}
 
-                  <div className="full-field" style={{ marginTop: '10px' }}>
+                  <div className="full-field" style={{ marginTop: '8px' }}>
                     <button className="button button-primary" type="submit" disabled={busy}>
-                      {busy ? 'Saving...' : 'Save Academic & Contact Details'}
+                      {busy ? 'Saving...' : 'Update Profile'}
                     </button>
                   </div>
                 </form>
@@ -2813,10 +2797,13 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
                 <label>
                   Bank Account Number
                   <input
-                    type="password"
+                    type="text"
+                    inputMode="numeric"
                     value={bankAccountNo}
-                    onChange={(e) => setBankAccountNo(e.target.value)}
+                    onChange={(e) => setBankAccountNo(e.target.value.trim())}
                     placeholder="Account number"
+                    minLength={6}
+                    maxLength={24}
                     required
                   />
                 </label>
@@ -2825,9 +2812,12 @@ function ProfilePage({ user, initialTab = 'personal' }: { user: User; initialTab
                   Confirm Account Number
                   <input
                     type="text"
+                    inputMode="numeric"
                     value={confirmAccountNo}
-                    onChange={(e) => setConfirmAccountNo(e.target.value)}
+                    onChange={(e) => setConfirmAccountNo(e.target.value.trim())}
                     placeholder="Re-enter account number"
+                    minLength={6}
+                    maxLength={24}
                     required
                   />
                 </label>
@@ -2977,7 +2967,6 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
   const currentSelected = days.find((d) => d.dayIndex === selectedDay) || days[0]
   const weekStartStr = days[0].formattedDate
   const weekEndStr = `${days[5].formattedDate}, ${days[5].dDate.getFullYear()}`
-  const totalWeekLectures = days.reduce((sum, d) => sum + d.dayLectures.length, 0)
 
   return (
     <div className="page-content">
@@ -3064,33 +3053,6 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
           <span>Next Week</span>
           <ChevronRight size={16} />
         </button>
-      </div>
-
-      {/* Quick Summary Strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
-          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Week Total Lectures</span>
-          <div style={{ fontSize: '20px', fontWeight: 800, color: '#1e3a8a', marginTop: '2px' }}>
-            {totalWeekLectures} lectures
-          </div>
-          <span style={{ fontSize: '10.5px', color: '#64748b' }}>For {weekStartStr} – {weekEndStr}</span>
-        </div>
-
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
-          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Active Teaching Days</span>
-          <div style={{ fontSize: '20px', fontWeight: 800, color: '#15803d', marginTop: '2px' }}>
-            {days.filter((d) => d.dayLectures.length > 0).length} of 6 days
-          </div>
-          <span style={{ fontSize: '10.5px', color: '#64748b' }}>Days with assigned classes</span>
-        </div>
-
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px 14px' }}>
-          <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Faculty Profile</span>
-          <div style={{ fontSize: '15px', fontWeight: 800, color: '#1e293b', marginTop: '4px' }}>
-            {user.full_name}
-          </div>
-          <span style={{ fontSize: '10.5px', color: '#64748b' }}>{user.designation || 'Visiting Faculty'} · {user.employee_id}</span>
-        </div>
       </div>
 
       {/* Date-Wise Pills Selector (Mon - Sat) */}
@@ -3409,17 +3371,15 @@ function App() {
         {(page === 'reports' || page === 'attendance_reports') && <ReportsPage user={user} />}
         {page === 'leave' && <LeavePage user={user} />}
         {page === 'additional_lectures' && <AdditionalLecturesPage user={user} />}
-        {page === 'availability' && <FacultyAvailabilityPage user={user} />}
-        {page === 'attendance_corrections' && <FacultyCorrectionsPage user={user} />}
         {page === 'enrollment' && <FacultyBiometricsPage user={user} onUserUpdate={setUser} onComplete={completeEnrollment} />}
         {page === 'directory' && <DirectoryPage />}
         {page === 'notifications' && <NotificationsPage />}
-        {(page === 'profile' || page === 'settings') && <ProfilePage key={page} user={user} initialTab={page === 'settings' ? 'security' : 'personal'} />}
+        {page === 'profile' && <ProfilePage key={page} user={user} onUserUpdate={setUser} initialTab="personal" />}
         {![
           'dashboard', 'Dasboard ', 'timetable', 'attendance', 'attendance_tracker',
           'mark_attendance', 'attendance_history', 'timesheet', 'reports', 'attendance_reports',
-          'leave', 'additional_lectures', 'availability', 'attendance_corrections',
-          'enrollment', 'directory', 'notifications', 'profile', 'settings',
+          'leave', 'additional_lectures',
+          'enrollment', 'directory', 'notifications', 'profile',
         ].includes(page) && <FacultyDashboardPage user={user} navigate={selectPage} />}
         <footer className="app-footer"><span>AttendEase · College attendance</span><span><ShieldCheck size={14} /> Secure session</span></footer>
       </main>

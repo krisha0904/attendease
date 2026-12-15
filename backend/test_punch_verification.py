@@ -41,7 +41,7 @@ def client(monkeypatch):
 
 
 def _seed_punch_fixture(db, now_dt: datetime.datetime):
-    college = models.College(name="Apex Institute", code="APEX-PV", is_active=True)
+    college = models.College(name="AttendEase Institute", code="ATTENDEASE-PV", is_active=True)
     db.add(college)
     db.flush()
 
@@ -51,7 +51,7 @@ def _seed_punch_fixture(db, now_dt: datetime.datetime):
 
     db.add(models.CollegeLocation(
         college_id=college.id,
-        name="Apex Main Campus",
+        name="Main Campus",
         latitude=23.0225,
         longitude=72.5714,
         geofence_radius=100.0,
@@ -72,7 +72,7 @@ def _seed_punch_fixture(db, now_dt: datetime.datetime):
         department_id=dept.id,
         employee_id="VF-9001",
         full_name="Dr. Krisha Patel",
-        email="krisha.pv@apex.edu",
+        email="krisha.pv@attendease.edu",
         username="krisha.pv",
         password_hash=hash_password("Password@12345"),
         role=models.UserRole.FACULTY,
@@ -126,7 +126,7 @@ def test_two_step_face_and_location_verification_for_lecture_and_workday(client)
     pol = pol_res.json()
     assert pol["require_face_for_punch_in"] is True
     assert pol["require_gps_for_punch_in"] is True
-    assert pol["campus_name"] == "Apex Main Campus"
+    assert pol["campus_name"] == "Main Campus"
 
     # 2. Location-check: inside campus vs outside campus vs poor GPS accuracy
     in_range = test_client.post(
@@ -146,7 +146,7 @@ def test_two_step_face_and_location_verification_for_lecture_and_workday(client)
     assert out_range.status_code == 200
     assert out_range.json()["location_verified"] is False
     assert out_range.json()["within_range"] is False
-    assert "Apex Main Campus" in out_range.json()["failure_reason"]
+    assert "Main Campus" in out_range.json()["failure_reason"]
 
     # 3. Step 1: Challenge + verify-face-step -> issues face_proof_token
     ch_in = test_client.post("/biometrics/challenge", json={"action": "lecture_punch_in"}, headers=headers)
@@ -414,7 +414,7 @@ def test_admin_dashboard_joins_with_super_admin_and_hod(client):
                 department_id=dept.id,
                 employee_id=f"ADM-{idx}",
                 full_name=f"Admin {role.value}",
-                email=f"{role.value}@apex.edu",
+                email=f"{role.value}@attendease.edu",
                 username=f"adm_{role.value}",
                 password_hash=hash_password("Password@12345"),
                 role=role,
@@ -464,7 +464,7 @@ def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(cl
             department_id=dept.id,
             employee_id="ADM-RATE",
             full_name="Rate Admin",
-            email="rate_admin@apex.edu",
+            email="rate_admin@attendease.edu",
             username="rate_admin",
             password_hash=hash_password("Password@12345"),
             role=models.UserRole.SUPER_ADMIN,
@@ -493,7 +493,7 @@ def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(cl
                 department_id=dept.id,
                 employee_id=emp,
                 full_name=f"Fac {emp}",
-                email=f"{emp.lower()}@apex.edu",
+                email=f"{emp.lower()}@attendease.edu",
                 username=emp.lower(),
                 password_hash=hash_password("Password@12345"),
                 role=models.UserRole.FACULTY,
@@ -526,3 +526,193 @@ def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(cl
     assert by_emp["VF-M"] == 800.0
     assert by_emp["VF-P0"] == 1000.0
     assert by_emp["VF-PE"] == 1500.0
+
+
+def test_admin_approvals_and_user_bank_pan_profile(client):
+    test_client, test_sessions, monkeypatch = client
+    now_dt = datetime.datetime(2026, 12, 14, 9, 5)
+    monkeypatch.setattr(main, "_attendance_now", lambda: now_dt)
+    monkeypatch.setattr(main.liveness_service, "verify_sequence", lambda *args, **kwargs: (True, 0.95))
+    monkeypatch.setattr(main.face_service, "embedding_from_base64", lambda *args, **kwargs: [0.1] * 128)
+    monkeypatch.setattr(main.face_service, "encrypt_embedding", lambda emb: "encrypted-emb")
+
+    with test_sessions() as db:
+        fac_id, lec_id, fac_token = _seed_punch_fixture(db, now_dt)
+        fac = db.query(models.User).filter(models.User.id == fac_id).first()
+        fac.face_enrolled = False
+        fac.face_enrollment_status = models.BiometricStatus.NOT_ENROLLED
+        fac.qualification = "Ph.D. CSE"
+        fac.experience_years = 6.0
+
+        admin = models.User(
+            college_id=fac.college_id,
+            department_id=fac.department_id,
+            employee_id="ADM-APPR",
+            full_name="Approval Admin",
+            email="approval_admin@attendease.edu",
+            username="approval_admin",
+            password_hash=hash_password("Password@12345"),
+            role=models.UserRole.COLLEGE_ADMIN,
+            is_active=True,
+        )
+        db.add(admin)
+        db.flush()
+        admin_sess = models.UserSession(
+            user_id=admin.id,
+            refresh_token_hash=f"adm-ap-{secrets.token_urlsafe(8)}",
+            is_active=True,
+            expires_at=main._utcnow() + datetime.timedelta(days=1),
+            last_used=now_dt,
+        )
+        db.add(admin_sess)
+        db.commit()
+        admin_token = main._make_access_token(admin, admin_sess.id)
+
+    fac_headers = {"Authorization": f"Bearer {fac_token}"}
+    adm_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # 1. Biometric enrollment submits as pending_approval -> admin approves -> user becomes approved
+    ch = test_client.post("/biometrics/challenge", json={"action": "enrollment"}, headers=fac_headers).json()
+    enroll_res = test_client.post(
+        "/biometrics/enroll",
+        json={
+            "consent": True,
+            "challenge_token": ch["challenge_token"],
+            "frames": ["a" * 200] * 4,
+            "face_image_base64": "a" * 200,
+        },
+        headers=fac_headers,
+    )
+    assert enroll_res.status_code == 202, enroll_res.text
+    assert enroll_res.json()["status"] == "pending_approval"
+
+    appr_bio = test_client.post(f"/admin/biometrics/enrollments/{fac_id}/approve", headers=adm_headers)
+    assert appr_bio.status_code == 200, appr_bio.text
+    assert appr_bio.json()["status"] == "approved"
+
+    # 2. Additional lecture request -> admin approves
+    addl_res = test_client.post(
+        "/additional-lectures",
+        json={
+            "lecture_date": "2026-12-16",
+            "subject": "Distributed Systems Lab",
+            "start_time": "14:00",
+            "end_time": "15:00",
+            "room": "Lab-2",
+            "reason": "Extra practical session",
+        },
+        headers=fac_headers,
+    )
+    assert addl_res.status_code == 201, addl_res.text
+    addl_id = addl_res.json()["id"]
+    appr_addl = test_client.post(
+        f"/admin/additional-lectures/{addl_id}/review",
+        json={"approved": True, "remarks": "Approved extra class"},
+        headers=adm_headers,
+    )
+    assert appr_addl.status_code == 200, appr_addl.text
+    assert appr_addl.json()["status"] == "approved"
+
+    # 3. Attendance correction request -> admin approves
+    corr_res = test_client.post(
+        "/attendance-corrections",
+        json={
+            "target_date": "2026-12-14",
+            "request_type": "lecture_missing_punch",
+            "weekly_lecture_id": lec_id,
+            "requested_punch_in": "09:00",
+            "requested_punch_out": "10:00",
+            "reason": "Forgot punch out",
+        },
+        headers=fac_headers,
+    )
+    assert corr_res.status_code in (200, 201), corr_res.text
+    corr_id = corr_res.json()["id"]
+    appr_corr = test_client.post(
+        f"/admin/attendance-corrections/{corr_id}/review",
+        json={"action": "approve", "admin_remarks": "Verified with lab register"},
+        headers=adm_headers,
+    )
+    assert appr_corr.status_code == 200, appr_corr.text
+    assert appr_corr.json()["correction"]["status"] == "approved"
+
+    # 4. User Bank & PAN validation and saving without overwriting admin qualification
+    bad_pan = test_client.put("/user/profile", json={"pan_number": "1234"}, headers=fac_headers)
+    assert bad_pan.status_code == 400
+    bad_ifsc = test_client.put("/user/profile", json={"bank_ifsc": "BAD"}, headers=fac_headers)
+    assert bad_ifsc.status_code == 400
+
+    good_bank = test_client.put(
+        "/user/profile",
+        json={
+            "pan_number": "abcde1234f",
+            "bank_name": "HDFC Bank",
+            "bank_account_no": "50100234567890",
+            "bank_ifsc": "hdfc0001234",
+            "bank_branch": "Navrangpura",
+            "upi_id": "krisha@okhdfcbank",
+        },
+        headers=fac_headers,
+    )
+    assert good_bank.status_code == 200, good_bank.text
+    p = good_bank.json()
+    assert p["pan_number"] == "ABCDE1234F"
+    assert p["bank_ifsc"] == "HDFC0001234"
+    assert p["bank_account_no"] == "50100234567890"
+    assert p["qualification"] == "Ph.D. CSE"
+    assert p["experience_years"] == 6.0
+
+    # 5. Profile full_name update works cleanly while preserving other fields
+    upd_name = test_client.put(
+        "/user/profile",
+        json={"full_name": "Dr. Krisha Patel Updated", "phone": "+91 9876500001", "gender": "Female"},
+        headers=fac_headers,
+    )
+    assert upd_name.status_code == 200, upd_name.text
+    assert upd_name.json()["full_name"] == "Dr. Krisha Patel Updated"
+    assert upd_name.json()["qualification"] == "Ph.D. CSE"
+
+    # 6. Timetable rules: 1 specific subject per visiting faculty & max 2 lectures per day
+    second_same_day = test_client.post(
+        "/admin/timetable",
+        json={
+            "user_id": fac_id,
+            "subject": "Cloud Architecture",
+            "day_of_week": now_dt.weekday(),
+            "start_time": "13:00",
+            "end_time": "14:00",
+            "room": "LH-102",
+        },
+        headers=adm_headers,
+    )
+    assert second_same_day.status_code == 201, second_same_day.text
+
+    diff_subject = test_client.post(
+        "/admin/timetable",
+        json={
+            "user_id": fac_id,
+            "subject": "Computer Networks",
+            "day_of_week": (now_dt.weekday() + 1) % 6,
+            "start_time": "10:00",
+            "end_time": "11:00",
+            "room": "LH-103",
+        },
+        headers=adm_headers,
+    )
+    assert diff_subject.status_code == 409
+    assert "only one specific subject" in diff_subject.json()["detail"].lower()
+
+    third_same_day = test_client.post(
+        "/admin/timetable",
+        json={
+            "user_id": fac_id,
+            "subject": "Cloud Architecture",
+            "day_of_week": now_dt.weekday(),
+            "start_time": "15:00",
+            "end_time": "16:00",
+            "room": "LH-104",
+        },
+        headers=adm_headers,
+    )
+    assert third_same_day.status_code == 409
+    assert "maximum 2 lectures per day" in third_same_day.json()["detail"].lower()

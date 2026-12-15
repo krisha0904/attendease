@@ -572,37 +572,8 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
         </div>
       )}
 
-      {/* 2. Dashboard Summary Cards (6 Exact Specified Cards) */}
+      {/* 2. Active Day Lecture Status Cards (Pending, Missed, Completed) */}
       <div className="user-stat-grid-6">
-        {/* Card 1: nos of lecs days wise with day name */}
-        <article className="user-stat-card stat-lectures">
-          <div className="user-stat-card-top">
-            <span className="user-stat-icon">
-              <CalendarDays size={21} />
-            </span>
-            <span className="stat-chip stat-chip-blue">{currentDayName}</span>
-          </div>
-          <strong>{stats?.assigned_lectures ?? 0}</strong>
-          <span className="user-stat-label">{currentDayName}'s Total Lectures</span>
-          <small>{stats?.completed_lectures ?? 0} done · {stats?.upcoming_lectures ?? 0} remaining</small>
-        </article>
-
-        {/* Card 2: total nos of lecs in this week (week wise) */}
-        <article className="user-stat-card stat-status">
-          <div className="user-stat-card-top">
-            <span className="user-stat-icon" style={{ color: '#2563eb', background: '#eff6ff' }}>
-              <Calendar size={21} />
-            </span>
-            <span className="stat-chip stat-chip-blue">This Week</span>
-          </div>
-          <strong style={{ color: '#1d4ed8' }}>
-            {stats?.weekly_total_lectures ?? (weeklySchedule.reduce((acc, d) => acc + d.lectures.length, 0) || (stats?.assigned_lectures ?? 0))}
-          </strong>
-          <span className="user-stat-label">Total Lectures (Week)</span>
-          <small>Mon – Sat weekly scheduled load</small>
-        </article>
-
-        {/* Card 3: pending lecs days wise with day name */}
         <article className="user-stat-card stat-upcoming">
           <div className="user-stat-card-top">
             <span className="user-stat-icon">
@@ -615,7 +586,6 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
           <small>Awaiting punch-in window</small>
         </article>
 
-        {/* Card 4: missed lecs days wise with day name */}
         <article className="user-stat-card stat-hours">
           <div className="user-stat-card-top">
             <span className="user-stat-icon" style={{ color: '#dc2626', background: '#fee2e2' }}>
@@ -628,7 +598,6 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
           <small>Window elapsed without punch</small>
         </article>
 
-        {/* Card 5: completed lecs days wise with day name */}
         <article className="user-stat-card stat-attended">
           <div className="user-stat-card-top">
             <span className="user-stat-icon">
@@ -639,24 +608,6 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
           <strong style={{ color: '#16a34a' }}>{stats?.completed_lectures ?? 0}</strong>
           <span className="user-stat-label">{currentDayName}'s Completed Lectures</span>
           <small>Punched out successfully</small>
-        </article>
-
-        {/* Card 6: lecs taken / total nos of lec in this sem */}
-        <article className="user-stat-card stat-attended">
-          <div className="user-stat-card-top">
-            <span className="user-stat-icon" style={{ color: '#0d9488', background: '#ccfbf1' }}>
-              <BookOpen size={21} />
-            </span>
-            <span className="stat-chip stat-chip-teal">This Semester</span>
-          </div>
-          <strong style={{ color: '#0d9488', fontSize: '20px' }}>
-            {stats?.semester_completed_lectures ?? stats?.completed_lectures ?? 0}
-            <span style={{ fontSize: '15px', color: '#64748b', fontWeight: 600 }}> / {stats?.semester_total_lectures ?? 60}</span>
-          </strong>
-          <span className="user-stat-label">Semester Lectures Progress</span>
-          <small>
-            {stats?.semester_progress_pct ?? Math.round(((stats?.semester_completed_lectures ?? 0) / (stats?.semester_total_lectures ?? 60)) * 100)}% taken of semester quota
-          </small>
         </article>
       </div>
 
@@ -726,7 +677,7 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
                   <Clock size={15} />
                   <span>
                     {nextLec.punch_out_window_closed
-                      ? 'Punch-out window has closed. Submit an attendance correction if needed.'
+                      ? 'Punch-out window has closed.'
                       : 'Lecture is in progress.'}
                   </span>
                 </div>

@@ -233,7 +233,7 @@ export function InstitutionSettingsPage({ initialTab = 'settings' }: { initialTa
                 type="url"
                 value={website}
                 onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://apex.edu"
+                placeholder="https://attendease.edu"
               />
             </label>
             <label>
