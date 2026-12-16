@@ -456,6 +456,24 @@ class DepartmentUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     hod_id: int | None = None
     is_active: bool | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    geofence_radius: float | None = Field(default=None, gt=0, le=5000)
+    min_gps_accuracy: float | None = Field(default=None, gt=0, le=5000)
+
+    @model_validator(mode="after")
+    def validate_geofence(self):
+        geofence_values = (
+            self.latitude,
+            self.longitude,
+            self.geofence_radius,
+            self.min_gps_accuracy,
+        )
+        if any(value is not None for value in geofence_values) and any(
+            value is None for value in geofence_values
+        ):
+            raise ValueError("Set all department geofence fields together.")
+        return self
 
 
 class DepartmentAssignFaculty(BaseModel):
@@ -1410,18 +1428,32 @@ def _evaluate_location(
     longitude: float | None,
     accuracy: float | None,
 ) -> dict:
+    if user.department_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account is not assigned to a department. Ask an administrator to assign you before punching.",
+        )
     location = (
-        db.query(models.CollegeLocation)
+        db.query(models.Department)
         .filter(
-            models.CollegeLocation.college_id == user.college_id,
-            models.CollegeLocation.is_active.is_(True),
+            models.Department.id == user.department_id,
+            models.Department.college_id == user.college_id,
+            models.Department.is_active.is_(True),
         )
         .first()
     )
-    if location is None:
+    if location is None or any(
+        value is None
+        for value in (
+            location.latitude if location else None,
+            location.longitude if location else None,
+            location.geofence_radius if location else None,
+            location.min_gps_accuracy if location else None,
+        )
+    ):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The college attendance location has not been configured.",
+            detail="Your department geofence is not configured. Ask an administrator to set its coordinates and radius.",
         )
 
     failure = None
@@ -1447,9 +1479,9 @@ def _verify_location(
     user: models.User,
     action: str,
     payload: AttendanceActionRequest,
-) -> tuple[float, models.CollegeLocation]:
+) -> tuple[float, models.Department]:
     eval_res = _evaluate_location(db, user, payload.latitude, payload.longitude, payload.accuracy)
-    location: models.CollegeLocation = eval_res["location"]
+    location: models.Department = eval_res["location"]
     distance: float | None = eval_res["distance"]
     failure: str | None = eval_res["failure"]
 
@@ -3276,7 +3308,7 @@ def create_app() -> FastAPI:
             else bool(getattr(policy, "require_gps_for_punch_in", True)) if policy else True
         )
         eval_res = _evaluate_location(db, user, payload.latitude, payload.longitude, payload.accuracy)
-        location: models.CollegeLocation = eval_res["location"]
+        location: models.Department = eval_res["location"]
         distance: float | None = eval_res["distance"]
         failure: str | None = eval_res["failure"]
 
@@ -3285,7 +3317,7 @@ def create_app() -> FastAPI:
 
         reason_msg = None
         if failure == "location_required":
-            reason_msg = "GPS coordinates are required to confirm campus range."
+            reason_msg = "GPS coordinates are required to confirm department range."
         elif failure == "gps_accuracy_too_low":
             reason_msg = f"GPS accuracy ({round(payload.accuracy or 0, 1)} m) exceeds maximum allowed ({int(location.min_gps_accuracy)} m)."
         elif failure == "outside_geofence":
@@ -3295,6 +3327,8 @@ def create_app() -> FastAPI:
             "campus_name": location.name,
             "campus_latitude": location.latitude,
             "campus_longitude": location.longitude,
+            "location_name": location.name,
+            "location_type": "department",
             "geofence_radius": location.geofence_radius,
             "min_gps_accuracy": location.min_gps_accuracy,
             "distance_m": round(distance, 1) if distance is not None else None,
@@ -12290,6 +12324,10 @@ def create_app() -> FastAPI:
                 "code": d.code or "",
                 "description": d.description or "",
                 "is_active": d.is_active,
+                "latitude": d.latitude,
+                "longitude": d.longitude,
+                "geofence_radius": d.geofence_radius,
+                "min_gps_accuracy": d.min_gps_accuracy,
                 "hod_id": d.hod_id,
                 "hod_name": hod_name,
                 "hod_email": hod_email,
@@ -12376,6 +12414,14 @@ def create_app() -> FastAPI:
                 dept.hod_id = user.id
         if payload.is_active is not None:
             dept.is_active = payload.is_active
+        if payload.latitude is not None:
+            dept.latitude = payload.latitude
+        if payload.longitude is not None:
+            dept.longitude = payload.longitude
+        if payload.geofence_radius is not None:
+            dept.geofence_radius = payload.geofence_radius
+        if payload.min_gps_accuracy is not None:
+            dept.min_gps_accuracy = payload.min_gps_accuracy
 
         dept.updated_at = _utcnow()
         db.commit()

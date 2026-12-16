@@ -45,7 +45,15 @@ def _seed_punch_fixture(db, now_dt: datetime.datetime):
     db.add(college)
     db.flush()
 
-    dept = models.Department(college_id=college.id, name="CSE", code="CSE")
+    dept = models.Department(
+        college_id=college.id,
+        name="CSE",
+        code="CSE",
+        latitude=23.0225,
+        longitude=72.5714,
+        geofence_radius=100.0,
+        min_gps_accuracy=50.0,
+    )
     db.add(dept)
     db.flush()
 
@@ -146,7 +154,7 @@ def test_two_step_face_and_location_verification_for_lecture_and_workday(client)
     assert out_range.status_code == 200
     assert out_range.json()["location_verified"] is False
     assert out_range.json()["within_range"] is False
-    assert "Main Campus" in out_range.json()["failure_reason"]
+    assert "CSE" in out_range.json()["failure_reason"]
 
     # 3. Step 1: Challenge + verify-face-step -> issues face_proof_token
     ch_in = test_client.post("/biometrics/challenge", json={"action": "lecture_punch_in"}, headers=headers)
@@ -435,6 +443,35 @@ def test_admin_dashboard_joins_with_super_admin_and_hod(client):
             res = test_client.get("/admin/dashboard", headers={"Authorization": f"Bearer {token}"})
             assert res.status_code == 200, res.text
             assert "department_attendance" in res.json()["visualisations"]
+
+
+def test_location_check_uses_assigned_department_geofence_only(client):
+    test_client, test_sessions, _ = client
+    with test_sessions() as db:
+        _, _, token = _seed_punch_fixture(db, datetime.datetime(2026, 12, 14, 9, 5))
+        department = db.query(models.Department).first()
+        department.latitude = 23.0325
+        department.longitude = 72.5814
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {token}"}
+    campus_location = test_client.post(
+        "/attendance/location-check",
+        json={"latitude": 23.0225, "longitude": 72.5714, "accuracy": 10, "action": "punch_in"},
+        headers=headers,
+    )
+    assert campus_location.status_code == 200
+    assert campus_location.json()["location_verified"] is False
+    assert campus_location.json()["location_name"] == "CSE"
+
+    department_location = test_client.post(
+        "/attendance/location-check",
+        json={"latitude": 23.0325, "longitude": 72.5814, "accuracy": 10, "action": "punch_in"},
+        headers=headers,
+    )
+    assert department_location.status_code == 200
+    assert department_location.json()["location_verified"] is True
+    assert department_location.json()["within_range"] is True
 
 
 def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(client):

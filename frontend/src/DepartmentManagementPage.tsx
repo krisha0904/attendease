@@ -20,6 +20,10 @@ interface DepartmentItem {
   code: string
   description: string
   is_active: boolean
+  latitude: number | null
+  longitude: number | null
+  geofence_radius: number | null
+  min_gps_accuracy: number | null
   hod_id: number | null
   hod_name: string | null
   hod_email: string | null
@@ -44,6 +48,8 @@ interface FacultyMember {
 
 export function DepartmentManagementPage() {
   const [csDept, setCsDept] = useState<DepartmentItem | null>(null)
+  const [departments, setDepartments] = useState<DepartmentItem[]>([])
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<number | ''>('')
   const [deptFaculty, setDeptFaculty] = useState<FacultyMember[]>([])
   const [allFaculty, setAllFaculty] = useState<Array<{ id: number; full_name: string; employee_id: string }>>([])
   const [loading, setLoading] = useState(true)
@@ -57,6 +63,10 @@ export function DepartmentManagementPage() {
   const [formDescription, setFormDescription] = useState('')
   const [formHodId, setFormHodId] = useState<number | ''>('')
   const [formIsActive, setFormIsActive] = useState(true)
+  const [formLatitude, setFormLatitude] = useState('')
+  const [formLongitude, setFormLongitude] = useState('')
+  const [formGeofenceRadius, setFormGeofenceRadius] = useState('')
+  const [formMinGpsAccuracy, setFormMinGpsAccuracy] = useState('')
   const [formBusy, setFormBusy] = useState(false)
 
   const [showAssignPicker, setShowAssignPicker] = useState(false)
@@ -72,7 +82,9 @@ export function DepartmentManagementPage() {
       setAllFaculty(facRes.items || [])
 
       const list = deptRes.items || []
+      setDepartments(list)
       const target =
+        list.find((d) => d.id === selectedDepartmentId) ||
         list.find(
           (d) =>
             d.code?.toUpperCase() === 'CSE' ||
@@ -82,6 +94,7 @@ export function DepartmentManagementPage() {
         list[0] ||
         null
 
+      setSelectedDepartmentId(target?.id ?? '')
       setCsDept(target)
       if (target) {
         setFacultyLoading(true)
@@ -97,7 +110,7 @@ export function DepartmentManagementPage() {
       setLoading(false)
       setFacultyLoading(false)
     }
-  }, [])
+  }, [selectedDepartmentId])
 
   useEffect(() => {
     void loadDepartmentWorkspace()
@@ -110,12 +123,23 @@ export function DepartmentManagementPage() {
     setFormDescription(csDept.description || '')
     setFormHodId(csDept.hod_id || '')
     setFormIsActive(csDept.is_active)
+    setFormLatitude(csDept.latitude === null ? '' : String(csDept.latitude))
+    setFormLongitude(csDept.longitude === null ? '' : String(csDept.longitude))
+    setFormGeofenceRadius(csDept.geofence_radius === null ? '' : String(csDept.geofence_radius))
+    setFormMinGpsAccuracy(csDept.min_gps_accuracy === null ? '' : String(csDept.min_gps_accuracy))
     setShowEditModal(true)
   }
 
   const handleSaveDepartment = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!csDept || !formName.trim() || !formCode.trim()) return
+    const geofenceValues = [formLatitude, formLongitude, formGeofenceRadius, formMinGpsAccuracy]
+    const hasGeofenceValue = geofenceValues.some((value) => value.trim() !== '')
+    const hasCompleteGeofence = geofenceValues.every((value) => value.trim() !== '')
+    if (hasGeofenceValue && !hasCompleteGeofence) {
+      setFeedback({ type: 'error', message: 'Enter all four department geofence values, or leave all four blank.' })
+      return
+    }
     setFormBusy(true)
     try {
       await api.put(`/admin/academic/departments/${csDept.id}`, {
@@ -124,6 +148,10 @@ export function DepartmentManagementPage() {
         description: formDescription.trim() || null,
         hod_id: formHodId === '' ? 0 : Number(formHodId),
         is_active: formIsActive,
+        latitude: hasCompleteGeofence ? Number(formLatitude) : null,
+        longitude: hasCompleteGeofence ? Number(formLongitude) : null,
+        geofence_radius: hasCompleteGeofence ? Number(formGeofenceRadius) : null,
+        min_gps_accuracy: hasCompleteGeofence ? Number(formMinGpsAccuracy) : null,
       })
       setFeedback({ type: 'success', message: `${formName.trim()} updated successfully.` })
       setShowEditModal(false)
@@ -184,11 +212,25 @@ export function DepartmentManagementPage() {
           <div className="daily-att-breadcrumb">
             <span>AttendEase</span>
             <span>&rsaquo;</span>
-            <strong>Department of Computer Science</strong>
+            <strong>{csDept?.name || 'Department'}</strong>
           </div>
         </div>
 
         <div className="daily-att-toolbar-right">
+          {departments.length > 1 && (
+            <select
+              value={selectedDepartmentId}
+              onChange={(e) => setSelectedDepartmentId(Number(e.target.value))}
+              className="admin-select"
+              aria-label="Select department"
+            >
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </select>
+          )}
           {csDept && (
             <button type="button" className="button button-primary button-sm" onClick={openEditModal}>
               <Edit3 size={14} /> Edit Department
@@ -215,7 +257,7 @@ export function DepartmentManagementPage() {
         </div>
       )}
 
-      {/* Single-Department Banner Card */}
+      {/* Selected Department Banner Card */}
       {csDept && (
         <section className="ts-employee-card">
           <div className="ts-employee-left">
@@ -446,7 +488,7 @@ export function DepartmentManagementPage() {
           <div className="daily-att-sub">
             Showing {filteredFaculty.length} of {deptFaculty.length} faculty members
           </div>
-          <div className="daily-att-sub">Single-department scope: {csDept?.name || 'Computer Science'}</div>
+          <div className="daily-att-sub">Department scope: {csDept?.name || 'Select a department'}</div>
         </div>
       </div>
 
@@ -462,7 +504,7 @@ export function DepartmentManagementPage() {
                   </div>
                   <div>
                     <h3 className="m-0 text-base font-bold">Edit Department</h3>
-                    <span className="text-xs text-muted">Computer Science department details</span>
+                    <span className="text-xs text-muted">{csDept.name} details</span>
                   </div>
                 </div>
                 <button type="button" className="icon-button" onClick={() => setShowEditModal(false)}>
@@ -520,6 +562,57 @@ export function DepartmentManagementPage() {
                     onChange={(e) => setFormDescription(e.target.value)}
                     className="admin-textarea"
                   />
+                </div>
+
+                <div className="admin-form-group">
+                  <label className="admin-form-label">Department Punch Geofence</label>
+                  <p className="text-xs text-muted">
+                    Punch verification checks this department boundary only. Enter all values or leave them blank.
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <input
+                      type="number"
+                      step="any"
+                      min="-90"
+                      max="90"
+                      value={formLatitude}
+                      onChange={(e) => setFormLatitude(e.target.value)}
+                      className="admin-textarea"
+                      placeholder="Latitude"
+                      aria-label="Department latitude"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      min="-180"
+                      max="180"
+                      value={formLongitude}
+                      onChange={(e) => setFormLongitude(e.target.value)}
+                      className="admin-textarea"
+                      placeholder="Longitude"
+                      aria-label="Department longitude"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max="5000"
+                      value={formGeofenceRadius}
+                      onChange={(e) => setFormGeofenceRadius(e.target.value)}
+                      className="admin-textarea"
+                      placeholder="Allowed radius (m)"
+                      aria-label="Department geofence radius in meters"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max="5000"
+                      value={formMinGpsAccuracy}
+                      onChange={(e) => setFormMinGpsAccuracy(e.target.value)}
+                      className="admin-textarea"
+                      placeholder="Max GPS accuracy (m)"
+                      aria-label="Maximum GPS accuracy in meters"
+                    />
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>

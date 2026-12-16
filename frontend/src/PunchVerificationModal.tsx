@@ -34,6 +34,8 @@ interface LocationCheckResponse {
   campus_name: string
   campus_latitude: number
   campus_longitude: number
+  location_name?: string
+  location_type?: string
   geofence_radius: number
   min_gps_accuracy: number
   distance_m: number | null
@@ -555,8 +557,8 @@ export function PunchVerificationModal({
                 <h3 className="pv-loc-title">Step 1 · Location Verification</h3>
                 <p className="pv-loc-sub">
                   {requireFace
-                    ? `Verify campus range first to unlock ${actionLabel}`
-                    : `Confirming you are within campus range for ${actionLabel}`}
+                    ? `Verify department range first to unlock ${actionLabel}`
+                    : `Confirming you are within department range for ${actionLabel}`}
                 </p>
               </div>
             </div>
@@ -568,7 +570,7 @@ export function PunchVerificationModal({
           <div className="pv-map-card">
             {mapEmbedUrl ? (
               <iframe
-                title="Campus location map"
+                title="Current location map"
                 src={mapEmbedUrl}
                 className="pv-map-iframe"
                 loading="lazy"
@@ -579,7 +581,7 @@ export function PunchVerificationModal({
                 <span>{locLoading ? 'Acquiring GPS coordinates…' : 'Waiting for GPS location'}</span>
               </div>
             )}
-            <div className="pv-map-tag">Campus Geofence</div>
+            <div className="pv-map-tag">Department Geofence</div>
             <button
               type="button"
               className="pv-map-refresh"
@@ -596,12 +598,12 @@ export function PunchVerificationModal({
             <MapPin size={15} className="pv-address-pin" />
             <span>
               {locCheck
-                ? `${locCheck.campus_name} · ${
+                ? `${locCheck.location_name || locCheck.campus_name} · ${
                     locCheck.distance_m !== null ? `${locCheck.distance_m} m away` : 'Checking distance'
                   } (Allowed: ${Math.round(locCheck.geofence_radius)} m)`
                 : coords
                 ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
-                : 'Fetching current campus coordinates…'}
+                : 'Fetching current location coordinates…'}
             </span>
           </div>
 
@@ -639,7 +641,7 @@ export function PunchVerificationModal({
                 {locCheck?.location_verified ? <Check size={17} /> : <XCircle size={17} />}
               </div>
               <div>
-                <span className="pv-loc-metric-label">Campus Range</span>
+                <span className="pv-loc-metric-label">Department Range</span>
                 <strong
                   className={`pv-loc-metric-val ${
                     locCheck

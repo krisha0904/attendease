@@ -11,12 +11,13 @@ AttendEase is a college attendance web app for visiting faculty and staff. It us
 - A focused user dashboard with four daily lecture summary cards, weekly teaching-hour totals, a next-lecture card, today's schedule and per-lecture punch controls, and important notification pop-ups.
 - A personal monthly attendance tracker with workday totals, recorded late/early/half-day/overtime details, leave request status, and a lecture-aware calendar that distinguishes attended, missed, upcoming, and unscheduled days.
 - Admin-managed weekly timetables and faculty/staff additional-lecture requests with department-scoped approval.
+- Department-specific GPS geofences for attendance punch verification.
 - Visiting faculty and staff accounts, departments, and working shifts.
 - A searchable college faculty directory with email and phone links.
 - Leave requests, approvals, notifications, and daily attendance CSV reports.
 - Role-based screens for faculty/staff, HODs, and the college administrator.
 
-Workday attendance and per-lecture attendance are recorded separately. Dashboard hours compare elapsed scheduled lecture time against lecture punch records; future class time is not counted as missed. Lecture punch-in opens 15 minutes before the scheduled start and closes at the scheduled end; punch-out closes 15 minutes after the scheduled end. Approved additional lectures can also be punched. GPS geofencing is not implemented. Email delivery requires SMTP configuration. Face liveness runs locally with the bundled MiniFASNet ONNX models; the model has not been independently validated for this application's cameras or deployment and this college project is not production-hardened.
+Workday attendance and per-lecture attendance are recorded separately. Dashboard hours compare elapsed scheduled lecture time against lecture punch records; future class time is not counted as missed. Lecture punch-in opens 15 minutes before the scheduled start and closes at the scheduled end; punch-out closes 15 minutes after the scheduled end. Approved additional lectures can also be punched. GPS punch verification checks the configured geofence for the faculty member's assigned department, not the college's campus boundary. Email delivery requires SMTP configuration. Face liveness runs locally with the bundled MiniFASNet ONNX models; the model has not been independently validated for this application's cameras or deployment and this college project is not production-hardened.
 
 ## Prerequisites
 
@@ -128,6 +129,8 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Open the local address printed by Vite (usually `http://localhost:5173`). Staff and faculty use `/user/login` (or `/`), where new users can register. Administrators use the separate `/admin/login` portal and sign in with credentials from `admin_users`; they cannot register from the public user portal. Colleges and their unique IDs must be provisioned by an administrator before users can register; the registration page only lists active colleges. The user selects a college, enters the College ID supplied by its administrator, and receives an email OTP. The permanent user account is created only after the OTP is verified. Sign in with the registered email; the sign-in code is sent to that email, expires in 2–5 minutes based on the college's policy (five minutes by default), and can be resent once per minute. Complete face enrollment and wait for an administrator to approve it before using punch-in or punch-out.
 
 Share the college code only with people who should join the college. Use **People & setup** to create departments and working shifts, and **Courses & Subjects** in the admin portal to add and manage college-specific courses and subjects. Use **Timetable** to assign recurring lectures, and **Approvals** to review face enrollments. Use **Additional lectures** to review extra-class requests. Faculty and staff see their schedule and requests in the user portal. Payments are not included in the user dashboard.
+
+To configure punch verification, open **Departments**, select a department, and choose **Edit Department**. Set its latitude, longitude, allowed radius, and maximum GPS accuracy; repeat for each department. Assign faculty to the correct department. GPS-required punches are blocked until the user's department is assigned and its complete geofence is configured. Apply the schema update with `python -m alembic upgrade head` before deploying this version.
 
 ## Validation
 
