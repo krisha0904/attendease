@@ -1442,13 +1442,18 @@ def _evaluate_location(
         )
         .first()
     )
-    if location is None or any(
+    if location is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your assigned department is inactive or unavailable. Ask an administrator to update your department assignment.",
+        )
+    if any(
         value is None
         for value in (
-            location.latitude if location else None,
-            location.longitude if location else None,
-            location.geofence_radius if location else None,
-            location.min_gps_accuracy if location else None,
+            location.latitude,
+            location.longitude,
+            location.geofence_radius,
+            location.min_gps_accuracy,
         )
     ):
         raise HTTPException(
@@ -2218,17 +2223,6 @@ def _auto_sync_missing_columns(target_engine):
         is_sqlite = getattr(target_engine, "dialect", None) and target_engine.dialect.name == "sqlite"
         quote_char = '"' if is_sqlite else '`'
         with target_engine.connect() as conn:
-            # Remove leftover unused/deprecated tables that are no longer part of models.py
-            deprecated_tables = ("leave_applications", "leave_balances", "leave_types", "tasks", "projects", "alembic_version")
-            for legacy_tbl in deprecated_tables:
-                if legacy_tbl in existing_tables and legacy_tbl not in Base.metadata.tables:
-                    try:
-                        conn.execute(text(f"DROP TABLE IF EXISTS {quote_char}{legacy_tbl}{quote_char}"))
-                        conn.commit()
-                        logger.info(f"Removed deprecated/extra table: {legacy_tbl}")
-                    except Exception as ex:
-                        logger.warning(f"Could not drop extra table {legacy_tbl}: {ex}")
-
             for table_name, table in Base.metadata.tables.items():
                 if table_name in existing_tables:
                     existing_cols = {c["name"] for c in inspector.get_columns(table_name)}

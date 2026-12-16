@@ -2,7 +2,7 @@ import datetime
 import secrets
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -449,10 +449,52 @@ def test_location_check_uses_assigned_department_geofence_only(client):
     test_client, test_sessions, _ = client
     with test_sessions() as db:
         _, _, token = _seed_punch_fixture(db, datetime.datetime(2026, 12, 14, 9, 5))
+        college = db.query(models.College).first()
         department = db.query(models.Department).first()
-        department.latitude = 23.0325
-        department.longitude = 72.5814
+        admin = models.User(
+            college_id=college.id,
+            department_id=department.id,
+            employee_id="ADM-GEOFENCE",
+            full_name="Geofence Admin",
+            email="geofence_admin@attendease.edu",
+            username="geofence_admin",
+            password_hash=hash_password("Password@12345"),
+            role=models.UserRole.SUPER_ADMIN,
+            is_active=True,
+        )
+        db.add(admin)
+        db.flush()
+        admin_session = models.UserSession(
+            user_id=admin.id,
+            refresh_token_hash=f"geo-{secrets.token_urlsafe(8)}",
+            is_active=True,
+            expires_at=main._utcnow() + datetime.timedelta(days=1),
+            last_used=main._utcnow(),
+        )
+        db.add(admin_session)
         db.commit()
+        department_id = department.id
+        admin_token = main._make_access_token(admin, admin_session.id)
+
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    update = test_client.put(
+        f"/admin/academic/departments/{department_id}",
+        json={
+            "latitude": 23.0325,
+            "longitude": 72.5814,
+            "geofence_radius": 100,
+            "min_gps_accuracy": 50,
+        },
+        headers=admin_headers,
+    )
+    assert update.status_code == 200, update.text
+
+    partial_update = test_client.put(
+        f"/admin/academic/departments/{department_id}",
+        json={"latitude": 23.0325},
+        headers=admin_headers,
+    )
+    assert partial_update.status_code == 422
 
     headers = {"Authorization": f"Bearer {token}"}
     campus_location = test_client.post(
@@ -474,6 +516,22 @@ def test_location_check_uses_assigned_department_geofence_only(client):
     assert department_location.json()["within_range"] is True
 
 
+def test_auto_sync_preserves_alembic_version_table():
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+            connection.execute(text("INSERT INTO alembic_version (version_num) VALUES ('c62d8a4f0e71')"))
+
+        main._auto_sync_missing_columns(engine)
+
+        with engine.connect() as connection:
+            assert inspect(connection).has_table("alembic_version")
+            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "c62d8a4f0e71"
+    finally:
+        engine.dispose()
+
+
 def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(client):
     test_client, test_sessions, monkeypatch = client
     now_dt = datetime.datetime(2026, 12, 14, 9, 5)
@@ -490,10 +548,9 @@ def test_gps_indoor_accuracy_within_radius_and_qualification_honorarium_rates(cl
 
     with test_sessions() as db:
         _, _, token = _seed_punch_fixture(db, now_dt)
-        loc = db.query(models.CollegeLocation).first()
-        loc.min_gps_accuracy = 300.0
         college = db.query(models.College).first()
         dept = db.query(models.Department).first()
+        dept.min_gps_accuracy = 300.0
 
         # Seed admin & four faculty profiles matching each honorarium tier
         admin = models.User(

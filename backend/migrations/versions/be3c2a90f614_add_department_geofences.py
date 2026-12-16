@@ -13,14 +13,22 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column("departments", sa.Column("latitude", sa.Float(), nullable=True))
-    op.add_column("departments", sa.Column("longitude", sa.Float(), nullable=True))
-    op.add_column("departments", sa.Column("geofence_radius", sa.Float(), nullable=True))
-    op.add_column("departments", sa.Column("min_gps_accuracy", sa.Float(), nullable=True))
+    bind = op.get_bind()
+    existing_columns = {column["name"] for column in sa.inspect(bind).get_columns("departments")}
+    columns = (
+        ("latitude", sa.Float()),
+        ("longitude", sa.Float()),
+        ("geofence_radius", sa.Float()),
+        ("min_gps_accuracy", sa.Float()),
+    )
+    for name, column_type in columns:
+        if name not in existing_columns:
+            op.add_column("departments", sa.Column(name, column_type, nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("departments", "min_gps_accuracy")
-    op.drop_column("departments", "geofence_radius")
-    op.drop_column("departments", "longitude")
-    op.drop_column("departments", "latitude")
+    bind = op.get_bind()
+    existing_columns = {column["name"] for column in sa.inspect(bind).get_columns("departments")}
+    for name in ("min_gps_accuracy", "geofence_radius", "longitude", "latitude"):
+        if name in existing_columns:
+            op.drop_column("departments", name)

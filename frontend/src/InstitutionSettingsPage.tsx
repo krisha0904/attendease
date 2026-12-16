@@ -130,7 +130,7 @@ export function InstitutionSettingsPage() {
     <AdminPageScaffold
       title="Institution Settings"
       eyebrow="CAMPUS PROFILE & POLICIES"
-      description="Configure institutional branding, geofence radius coordinates, punch-in validation windows, and biometric matching thresholds."
+      description="Configure campus details, punch policies, and biometric matching thresholds. Attendance boundaries are set per department."
       actions={
         <div className="admin-actions-row">
           <button className="button button-secondary" onClick={loadSettings} disabled={loading || saving}>
@@ -143,9 +143,9 @@ export function InstitutionSettingsPage() {
       }
       stats={[
         { label: 'Campus Timezone', value: timezone, note: 'IANA Standard', icon: Clock },
-        { label: 'Geofence Radius', value: `${geofenceRadius} Metres`, note: 'Haversine GPS Formula', icon: Building2 },
+        { label: 'Campus Reference Radius', value: `${geofenceRadius} Metres`, note: 'Punch boundaries are department-specific', icon: Building2 },
         { label: 'Face Match Threshold', value: `${faceMatchThreshold} (SFace)`, note: 'Strict Cosine Metric', icon: Fingerprint },
-        { label: 'GPS Precision Gate', value: `±${minGpsAccuracy}m Accuracy`, note: 'Mobile Sensor Baseline', icon: Compass },
+        { label: 'GPS Precision Gate', value: 'Per department', note: `Configure in Departments (campus setting: ±${minGpsAccuracy}m)`, icon: Compass },
       ]}
     >
       {error && (
@@ -232,12 +232,12 @@ export function InstitutionSettingsPage() {
           </div>
         </div>
 
-        {/* GPS Geofence & Location Perimeter */}
+        {/* Campus reference location; attendance uses department geofences */}
         <div className="panel">
             <div className="panel-heading">
             <div>
-              <h3>Attendance &amp; GPS Geofence Perimeter</h3>
-              <p className="muted">Define the institutional centroid coordinate and acceptable punch-in perimeter.</p>
+              <h3>Campus Reference Location</h3>
+              <p className="muted">These campus coordinates do not define punch boundaries; configure those in Department Management.</p>
             </div>
             <button
               type="button"
@@ -294,7 +294,7 @@ export function InstitutionSettingsPage() {
               />
             </label>
             <label>
-              Maximum Allowed GPS Accuracy (meters)
+              Campus GPS Accuracy (reference only, meters)
               <input
                 type="number"
                 min="5"
@@ -397,7 +397,7 @@ export function InstitutionSettingsPage() {
               />
               <div>
                 <strong>Enforce GPS Geofence for Punch-In</strong>
-                <p className="text-xs text-muted">Verifies coordinate is inside the {geofenceRadius}m campus boundary.</p>
+                <p className="text-xs text-muted">Requires location verification against the faculty member&apos;s department geofence.</p>
               </div>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
@@ -408,7 +408,7 @@ export function InstitutionSettingsPage() {
               />
               <div>
                 <strong>Enforce GPS Geofence for Punch-Out</strong>
-                <p className="text-xs text-muted">Ensures faculty remain on campus premises during checkout.</p>
+                <p className="text-xs text-muted">Requires location verification against the faculty member&apos;s department geofence.</p>
               </div>
             </label>
           </div>
