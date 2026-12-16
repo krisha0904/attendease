@@ -127,7 +127,7 @@ export function ImportExportPage() {
     <AdminPageScaffold
       title="Import & Export Management"
       eyebrow="BULK DATA OPERATIONS"
-      description="Batch onboarding of visiting faculty, curriculum schedule ingest, and authenticated institutional records export."
+      description="Preview and import faculty records, or export institutional data for reporting and audits."
       stats={[
         { label: 'Import Validation', value: 'Strict Check', note: 'Duplicate Email & ID Guard', icon: FileSpreadsheet },
         { label: 'Export Channels', value: '4 Formats', note: 'Authenticated CSV Master', icon: Download },
@@ -269,8 +269,8 @@ export function ImportExportPage() {
           </div>
 
           <div className="space-y-4 pt-2">
-            <div className="p-4 border border-gray-100 rounded-lg flex items-center justify-between hover:bg-gray-50 transition">
-              <div className="flex items-center gap-3">
+            <div className="import-export-action">
+              <div className="import-export-action-copy">
                 <div className="p-2 rounded bg-blue-50 text-blue-600">
                   <Users size={20} />
                 </div>
@@ -287,8 +287,8 @@ export function ImportExportPage() {
               </button>
             </div>
 
-            <div className="p-4 border border-gray-100 rounded-lg flex items-center justify-between hover:bg-gray-50 transition">
-              <div className="flex items-center gap-3">
+            <div className="import-export-action">
+              <div className="import-export-action-copy">
                 <div className="p-2 rounded bg-emerald-50 text-emerald-600">
                   <FileSpreadsheet size={20} />
                 </div>
@@ -305,8 +305,8 @@ export function ImportExportPage() {
               </button>
             </div>
 
-            <div className="p-4 border border-gray-100 rounded-lg flex items-center justify-between hover:bg-gray-50 transition">
-              <div className="flex items-center gap-3">
+            <div className="import-export-action">
+              <div className="import-export-action-copy">
                 <div className="p-2 rounded bg-amber-50 text-amber-600">
                   <FileText size={20} />
                 </div>
@@ -323,8 +323,8 @@ export function ImportExportPage() {
               </button>
             </div>
 
-            <div className="p-4 border border-gray-100 rounded-lg flex items-center justify-between hover:bg-gray-50 transition">
-              <div className="flex items-center gap-3">
+            <div className="import-export-action">
+              <div className="import-export-action-copy">
                 <div className="p-2 rounded bg-purple-50 text-purple-600">
                   <FileCheck2 size={20} />
                 </div>

@@ -9,9 +9,7 @@ import { LectureTimetablePage } from './LectureTimetablePage'
 import { ClassroomManagementPage } from './ClassroomManagementPage'
 import { HolidayManagementPage } from './HolidayManagementPage'
 import { DailyAttendanceModule } from './DailyAttendanceModule'
-import { AttendanceCorrectionsPage } from './AttendanceCorrectionsPage'
 import { AvailabilityManagementPage } from './AvailabilityManagementPage'
-import { SubstituteManagementPage } from './SubstituteManagementPage'
 import { NotificationHubPage } from './NotificationHubPage'
 import { ReportsAnalyticsPage } from './ReportsAnalyticsPage'
 import { InstitutionSettingsPage } from './InstitutionSettingsPage'
@@ -93,9 +91,7 @@ const TIMETABLE_TABS: WorkspaceTab[] = [
 
 const ATTENDANCE_TABS: WorkspaceTab[] = [
   { key: 'attendance', label: 'Daily Attendance' },
-  { key: 'attendance_corrections', label: 'Corrections' },
   { key: 'additional_lectures', label: 'Additional Lectures' },
-  { key: 'substitute_faculty', label: 'Substitutes' },
 ]
 
 const REPORTS_TABS: WorkspaceTab[] = [
@@ -104,11 +100,11 @@ const REPORTS_TABS: WorkspaceTab[] = [
     label: 'Reports & Payroll',
     matchKeys: ['attendance_audit', 'attendance_reports', 'attendance_report', 'workload_payment'],
   },
-  { key: 'export_reports', label: 'Import & Export', matchKeys: ['import_export'] },
 ]
 
 const SETTINGS_TABS: WorkspaceTab[] = [
   { key: 'institution_settings', label: 'Institution Settings' },
+  { key: 'import_export', label: 'Import & Export', matchKeys: ['export_reports'] },
   { key: 'backup_restore', label: 'Backup & Restore' },
   { key: 'roles_permissions', label: 'Roles' },
   { key: 'audit_logs', label: 'Audit Logs', matchKeys: ['login_monitoring'] },
@@ -182,24 +178,10 @@ export function AdminViewDispatcher({
         </AdminWorkspaceShell>
       )
 
-    case 'attendance_corrections':
-      return (
-        <AdminWorkspaceShell tabs={ATTENDANCE_TABS} currentPage={page} onNavigate={onNavigate}>
-          <AttendanceCorrectionsPage />
-        </AdminWorkspaceShell>
-      )
-
     case 'additional_lectures':
       return (
         <AdminWorkspaceShell tabs={ATTENDANCE_TABS} currentPage={page} onNavigate={onNavigate}>
           {existingComponents.additional_lectures ? <>{existingComponents.additional_lectures}</> : <AdminDashboardPage onNavigate={onNavigate} />}
-        </AdminWorkspaceShell>
-      )
-
-    case 'substitute_faculty':
-      return (
-        <AdminWorkspaceShell tabs={ATTENDANCE_TABS} currentPage={page} onNavigate={onNavigate}>
-          <SubstituteManagementPage onNavigateToTimetable={() => onNavigate('timetable')} />
         </AdminWorkspaceShell>
       )
 
@@ -229,7 +211,7 @@ export function AdminViewDispatcher({
     case 'export_reports':
     case 'import_export':
       return (
-        <AdminWorkspaceShell tabs={REPORTS_TABS} currentPage={page} onNavigate={onNavigate}>
+        <AdminWorkspaceShell tabs={SETTINGS_TABS} currentPage={page} onNavigate={onNavigate}>
           <ImportExportPage />
         </AdminWorkspaceShell>
       )

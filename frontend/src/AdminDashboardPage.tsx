@@ -5,7 +5,6 @@ import {
   Calendar,
   ChevronRight,
   Clock3,
-  FileEdit,
   Fingerprint,
   MapPin,
   RefreshCw,
@@ -54,7 +53,6 @@ interface DashboardData {
     cancelled_lectures: number
     pending_leave_requests: number
     pending_availability_requests: number
-    pending_attendance_corrections: number
     pending_biometric_enrollments: number
     pending_additional_lectures?: number
   }
@@ -136,7 +134,6 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
   const pendingTotal =
     (s?.pending_biometric_enrollments ?? 0) +
     (s?.pending_availability_requests ?? 0) +
-    (s?.pending_attendance_corrections ?? 0) +
     (s?.pending_additional_lectures ?? 0)
 
   const masterTimetable = useMemo(() => f?.master_timetable || [], [f])
@@ -239,7 +236,7 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
             </div>
             <div className="ts-kpi-copy">
               <div className="ts-kpi-label">Pending Approvals</div>
-              <div className="ts-kpi-sub">Face, availability &amp; corrections</div>
+              <div className="ts-kpi-sub">Face, availability &amp; extra lectures</div>
             </div>
           </div>
           <div className="ts-kpi-val">{pendingTotal}</div>
@@ -260,11 +257,6 @@ export function AdminDashboardPage({ onNavigate }: { onNavigate: (page: string) 
           <UserCheck size={14} />
           <span>Availability</span>
           <strong>{s?.pending_availability_requests ?? 0}</strong>
-        </button>
-        <button type="button" className="admin-pending-chip" onClick={() => onNavigate('attendance_corrections')}>
-          <FileEdit size={14} />
-          <span>Corrections</span>
-          <strong>{s?.pending_attendance_corrections ?? 0}</strong>
         </button>
         <button type="button" className="admin-pending-chip" onClick={() => onNavigate('additional_lectures')}>
           <Calendar size={14} />

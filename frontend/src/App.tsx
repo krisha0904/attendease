@@ -3050,26 +3050,21 @@ function TimetablePage({ user, navigate: _navigate }: { user: User; navigate?: (
 
       {/* Day Tabs (when in Day Schedule mode) */}
       {viewMode === 'day' && (
-        <div className="daily-att-pill-tabs" style={{ marginBottom: '14px', width: 'fit-content', maxWidth: '100%' }}>
+        <div className="faculty-weekday-selector" role="tablist" aria-label="Select timetable day">
           {days.map((d) => (
             <button
               key={d.dayIndex}
               type="button"
-              className={`daily-att-pill-tab ${selectedDay === d.dayIndex ? 'active' : ''}`}
+              role="tab"
+              aria-selected={selectedDay === d.dayIndex}
+              className={`faculty-weekday-button ${selectedDay === d.dayIndex ? 'faculty-weekday-button-selected' : ''}`}
               onClick={() => setSelectedDay(d.dayIndex)}
             >
-              <span>{d.day.slice(0, 3)} {d.formattedDate.replace(/^[A-Za-z]+\s*/, '')}</span>
-              <span
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: '8px',
-                  background: selectedDay === d.dayIndex ? '#e0f2fe' : '#e2e8f0',
-                  color: selectedDay === d.dayIndex ? '#0369a1' : '#475569',
-                }}
-              >
+              <span className="faculty-weekday-name">{d.day}</span>
+              <span className="faculty-weekday-date">{d.formattedDate}</span>
+              <span className="faculty-weekday-count">
                 {d.dayLectures.length}
+                <span>{d.dayLectures.length === 1 ? 'lecture' : 'lectures'}</span>
               </span>
             </button>
           ))}

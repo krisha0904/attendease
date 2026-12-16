@@ -5,6 +5,8 @@ import {
   BarChart3,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   CreditCard,
   DollarSign,
@@ -169,6 +171,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
     total_payable_amount: 0,
   })
   const [facultySummaries, setFacultySummaries] = useState<FacultySummaryItem[]>([])
+  const [ledgerExpanded, setLedgerExpanded] = useState(false)
 
   // Audit Filters
   const [auditFacultyFilter, setAuditFacultyFilter] = useState<number | 'all'>('all')
@@ -1027,29 +1030,42 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
               boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-              <strong style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a' }}>
-                Verified Lecture Delivery Ledger ({displaySessions.length} Sessions)
-              </strong>
-              <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                Sorted chronologically · All rates and payables calculated against active institutional policy
-              </span>
+            <div className="audit-ledger-heading">
+              <div>
+                <strong>Lecture Session Ledger</strong>
+                <span>
+                  {loading ? 'Loading sessions…' : `${displaySessions.length} sessions in the selected date range.`}
+                  {' '}Each weekly lecture appears once for every scheduled date.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="button button-secondary button-sm"
+                aria-expanded={ledgerExpanded}
+                aria-controls="audit-session-ledger"
+                onClick={() => setLedgerExpanded((expanded) => !expanded)}
+              >
+                {ledgerExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                {ledgerExpanded ? 'Hide sessions' : 'View sessions'}
+              </button>
             </div>
 
-            {loading ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
-                <RefreshCw size={24} className="admin-spin" style={{ margin: '0 auto 8px', color: '#0284c7' }} />
-                <p style={{ fontSize: '12.5px' }}>Auditing attendance logs & calculating honorarium remuneration...</p>
-              </div>
-            ) : displaySessions.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: '#94a3b8' }}>
-                <FileText size={36} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
-                <p style={{ fontSize: '13px', fontWeight: 600 }}>No lecture attendance records found matching these criteria.</p>
-                <span style={{ fontSize: '11.5px' }}>Try selecting another date range or clearing the search filter.</span>
-              </div>
-            ) : (
-              <div className="table-scroll">
-                <table className="faculty-timetable-table" style={{ width: '100%', fontSize: '12px' }}>
+            {ledgerExpanded && (
+              <div id="audit-session-ledger" className="audit-ledger-content">
+                {loading ? (
+                  <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                    <RefreshCw size={24} className="admin-spin" style={{ margin: '0 auto 8px', color: '#0284c7' }} />
+                    <p style={{ fontSize: '12.5px' }}>Auditing attendance logs & calculating honorarium remuneration...</p>
+                  </div>
+                ) : displaySessions.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '40px 0', color: '#94a3b8' }}>
+                    <FileText size={36} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
+                    <p style={{ fontSize: '13px', fontWeight: 600 }}>No lecture attendance records found matching these criteria.</p>
+                    <span style={{ fontSize: '11.5px' }}>Try selecting another date range or clearing the search filter.</span>
+                  </div>
+                ) : (
+                  <div className="table-scroll">
+                    <table className="faculty-timetable-table" style={{ width: '100%', fontSize: '12px' }}>
                   <thead>
                     <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0' }}>
                       <th style={{ padding: '9px 10px' }}>Date & Day</th>
@@ -1233,7 +1249,9 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
                       )
                     })}
                   </tbody>
-                </table>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
           </div>

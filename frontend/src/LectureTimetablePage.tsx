@@ -205,7 +205,7 @@ const WEEKDAYS = [
 ]
 
 export function LectureTimetablePage() {
-  const [viewMode, setViewMode] = useState<'matrix' | 'table'>('matrix')
+  const [viewMode, setViewMode] = useState<'matrix' | 'table'>('table')
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
