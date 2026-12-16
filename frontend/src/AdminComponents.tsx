@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Activity, BarChart3, Bell, Building2, CalendarDays,
+  Activity, BarChart3, Bell, BookOpen, Building2, CalendarDays,
   ChevronDown, ChevronRight, ClipboardCheck,
   FileSpreadsheet, Fingerprint, LayoutDashboard, LogOut, Megaphone, Menu,
   Search, Settings, Users
@@ -53,6 +53,12 @@ export const ADMIN_NAV_GROUPS: NavGroup[] = [
         label: 'Department Management',
         icon: Building2,
         keywords: ['department', 'computer science', 'cse'],
+      },
+      {
+        key: 'courses_subjects',
+        label: 'Courses & Subjects',
+        icon: BookOpen,
+        keywords: ['course', 'subject', 'curriculum', 'syllabus'],
       },
       {
         key: 'timetable',

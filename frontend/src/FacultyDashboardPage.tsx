@@ -453,8 +453,6 @@ export function FacultyDashboardPage({ user, navigate }: FacultyDashboardPagePro
             <Building2 size={14} />
             <span>{f?.department || 'Department of cs'}</span>
             <span>•</span>
-            <span>{f?.college_name || 'General'}</span>
-            <span>•</span>
             <span>
               {new Date().toLocaleDateString('en-US', {
                 weekday: 'long',

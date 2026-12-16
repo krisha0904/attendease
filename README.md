@@ -87,13 +87,22 @@ Create the database tables:
 .\.venv-py312\Scripts\python.exe -m alembic upgrade head
 ```
 
-Provision the first college and its administrator from the backend terminal:
+Provision an administrator from the backend terminal. The bootstrap command
+reuses the college when you enter its existing code; it only creates a college
+when the code is new. The backend `.env` `DATABASE_URL` determines which
+database is updated, so with the Aiven URL configured this provisions the
+account directly in Aiven even when the frontend is deployed on Vercel:
 
 ```powershell
 .\.venv-py312\Scripts\python.exe .\bootstrap_admin.py
 ```
 
-Enter the college name and its unique College ID when prompted. The bootstrap command is for the initial administrator; additional active colleges must be provisioned by an authorized database administrator with a unique `colleges.code`. The registration dropdown displays active colleges, and the entered College ID is checked against that college's code.
+Enter the existing College ID/code, admin name, username, and password when
+prompted. Password characters are intentionally hidden while typing; press
+Enter after typing each password prompt. The command generates internal email
+and employee-ID values because the linked user record requires them. Run this
+only from a trusted machine with the intended database configured; do not put
+database credentials or administrator passwords in source code or chat.
 
 Admin portal credentials are stored in the separate `admin_users` table and linked to the corresponding `users` account for role and college/department permissions. Admin usernames are unique across colleges. The bootstrap command creates the first Super Admin in both tables. Existing Super Admin and HOD accounts are linked or provisioned in `admin_users` during `alembic upgrade head`; existing admin credentials are preserved. Admins sign in at `/admin/login` without email OTP. When a Super Admin creates an admin account in **People & setup**, its username and initial password are stored in `admin_users`.
 
@@ -118,7 +127,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 Open the local address printed by Vite (usually `http://localhost:5173`). Staff and faculty use `/user/login` (or `/`), where new users can register. Administrators use the separate `/admin/login` portal and sign in with credentials from `admin_users`; they cannot register from the public user portal. Colleges and their unique IDs must be provisioned by an administrator before users can register; the registration page only lists active colleges. The user selects a college, enters the College ID supplied by its administrator, and receives an email OTP. The permanent user account is created only after the OTP is verified. Sign in with the registered email; the sign-in code is sent to that email, expires in 2–5 minutes based on the college's policy (five minutes by default), and can be resent once per minute. Complete face enrollment and wait for an administrator to approve it before using punch-in or punch-out.
 
-Share the college code only with people who should join the college. Use **People & setup** to create departments and working shifts, **Timetable** to assign recurring lectures, and **Approvals** to review face enrollments. Use **Additional lectures** to review extra-class requests. Faculty and staff see their schedule and requests in the user portal. Payments are not included in the user dashboard.
+Share the college code only with people who should join the college. Use **People & setup** to create departments and working shifts, and **Courses & Subjects** in the admin portal to add and manage college-specific courses and subjects. Use **Timetable** to assign recurring lectures, and **Approvals** to review face enrollments. Use **Additional lectures** to review extra-class requests. Faculty and staff see their schedule and requests in the user portal. Payments are not included in the user dashboard.
 
 ## Validation
 

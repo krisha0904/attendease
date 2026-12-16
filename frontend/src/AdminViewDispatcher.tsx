@@ -3,6 +3,7 @@ import { AdminDashboardPage } from './AdminDashboardPage'
 import { VisitingFacultyPage } from './VisitingFacultyPage'
 import { FaceRegistrationPage } from './FaceRegistrationPage'
 import { DepartmentManagementPage } from './DepartmentManagementPage'
+import { CourseSubjectManagementPage } from './CourseSubjectManagementPage'
 import { AcademicYearPage } from './AcademicYearPage'
 import { LectureTimetablePage } from './LectureTimetablePage'
 import { ClassroomManagementPage } from './ClassroomManagementPage'
@@ -141,8 +142,10 @@ export function AdminViewDispatcher({
       return <FaceRegistrationPage />
 
     case 'departments':
-    case 'courses_subjects':
       return <DepartmentManagementPage />
+
+    case 'courses_subjects':
+      return <CourseSubjectManagementPage />
 
     case 'timetable':
       return (

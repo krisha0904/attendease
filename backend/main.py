@@ -12229,7 +12229,11 @@ def create_app() -> FastAPI:
     def get_academic_departments(
         search: str | None = None,
         status_filter: str = "all",
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(
+            models.UserRole.SUPER_ADMIN,
+            models.UserRole.COLLEGE_ADMIN,
+            models.UserRole.HOD,
+        )),
         db: Session = Depends(get_db),
     ):
         query = db.query(models.Department).filter(models.Department.college_id == admin.college_id)
@@ -12476,7 +12480,11 @@ def create_app() -> FastAPI:
         department_id: int | None = None,
         search: str | None = None,
         status_filter: str = "all",
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(
+            models.UserRole.SUPER_ADMIN,
+            models.UserRole.COLLEGE_ADMIN,
+            models.UserRole.HOD,
+        )),
         db: Session = Depends(get_db),
     ):
         query = db.query(models.Course).filter(models.Course.college_id == admin.college_id)
@@ -12643,7 +12651,11 @@ def create_app() -> FastAPI:
         subject_type: str | None = None,
         status_filter: str = "all",
         search: str | None = None,
-        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
+        admin: models.User = Depends(require_roles(
+            models.UserRole.SUPER_ADMIN,
+            models.UserRole.COLLEGE_ADMIN,
+            models.UserRole.HOD,
+        )),
         db: Session = Depends(get_db),
     ):
         query = db.query(models.Subject).filter(models.Subject.college_id == admin.college_id)
