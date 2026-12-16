@@ -29,10 +29,7 @@ export function ImportExportPage() {
   const [importResult, setImportResult] = useState<any | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const sampleTemplate = `full_name,email,employee_id,department_code,phone,designation
-Dr. Rajesh Sharma,sharma.rajesh@college.edu,VF-2025-001,CSE,+91 98200 12345,Visiting Professor
-Prof. Anita Desai,anita.desai@college.edu,VF-2025-002,IT,+91 98201 67890,Guest Lecturer
-Dr. Vikram Seth,vikram.seth@college.edu,VF-2025-003,ECE,+91 98202 34567,Adjunct Faculty`
+  const sampleTemplate = `full_name,email,employee_id,department_code,phone,designation`
 
   const parseCsvContent = (content: string) => {
     setError(null)

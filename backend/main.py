@@ -2237,18 +2237,9 @@ def _auto_sync_missing_columns(target_engine):
             if "college_locations" in existing_tables:
                 try:
                     conn.execute(text("UPDATE college_locations SET min_gps_accuracy = 300.0 WHERE min_gps_accuracy IS NULL OR min_gps_accuracy <= 50.0"))
-                    conn.execute(text("UPDATE college_locations SET name = 'Main Campus' WHERE LOWER(name) LIKE '%apex%'"))
                     conn.commit()
                 except Exception as ex:
                     logger.warning(f"Could not update college_locations defaults: {ex}")
-
-            if "colleges" in existing_tables:
-                try:
-                    conn.execute(text("UPDATE colleges SET name = 'Department of Computer Science', code = 'DCS' WHERE LOWER(name) LIKE '%apex%' OR LOWER(name) LIKE '%attendease%'"))
-                    conn.execute(text("UPDATE colleges SET email = 'info@attendease.edu', website = 'https://attendease.edu' WHERE LOWER(email) LIKE '%apex.edu%' OR LOWER(website) LIKE '%apex.edu%'"))
-                    conn.commit()
-                except Exception as ex:
-                    logger.warning(f"Could not update colleges branding: {ex}")
 
             if "weekly_lectures" in existing_tables and not is_sqlite:
                 # One specific subject per visiting faculty & max 2 active lectures per day (skip in in-memory unit-test sqlite)

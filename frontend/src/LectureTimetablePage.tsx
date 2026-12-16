@@ -21,11 +21,7 @@ type ScheduleGridRow = {
 
 function downloadScheduleCsvTemplate() {
   const headers = 'Date,Subject,Course,Start Time,End Time,Room,Faculty Employee ID'
-  const sample1 = '2026-12-01,Database Management Systems,BCA Sem 3,09:00,10:00,LH-101,FAC001'
-  const sample2 = '2026-12-01,Cloud Computing Architecture,MCA Sem 1,10:30,11:30,Lab-2,FAC002'
-  const sample3 = '2026-12-08,Advanced Web Technologies,BCA Sem 3,09:00,10:00,LH-101,FAC001'
-  const sample4 = '2026-12-08,AI & Machine Learning Basics,MCA Sem 1,14:00,15:00,CS Lab 1,FAC003'
-  const csvContent = `${headers}\n${sample1}\n${sample2}\n${sample3}\n${sample4}\n`
+  const csvContent = `${headers}\n`
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
