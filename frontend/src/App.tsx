@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent,
 import {
   Activity, AlertCircle, AlertTriangle, ArrowDownToLine, Bell, Building2, CalendarDays, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight,
   BookOpen, CalendarPlus, CircleHelp, Clock3, Eye, FileSpreadsheet, Fingerprint, Landmark, MapPin,
-  KeyRound, LayoutDashboard, LogOut, Menu, RefreshCw, ShieldCheck, Trash2, UserRound, Users, X,
+  KeyRound, LayoutDashboard, LogOut, Mail, Menu, Phone, RefreshCw, Search, ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react'
 import { api, clearTokens, errorMessage, fetchJson, getAccessToken, getStoredUser, isUnauthorizedError, saveTokens, saveUser } from './api'
 import { useClock, useReloadable } from './hooks'
@@ -787,7 +787,7 @@ export function UserDashboard({ user, navigate }: { user: User; navigate: (page:
                 ? <button className="button button-primary next-lecture-action" disabled={lectureActionBusy} onClick={() => void beginLectureAction(nextLecture, 'punch_in')}>Punch In</button>
                 : nextLecture.can_punch_out
                   ? <button className="button button-secondary next-lecture-action" disabled={lectureActionBusy} onClick={() => void beginLectureAction(nextLecture, 'punch_out')}>Punch Out</button>
-                  : <div className="next-lecture-window">Check-in opens 15 minutes before the scheduled start and requires live verification.</div>}
+                  : <div className="next-lecture-window">Check-in is limited to the configured grace period around the scheduled start and requires live verification.</div>}
             </>
           ) : overview ? <div className="next-lecture-empty">No more assigned lectures today.</div> : <Loading />}
         </section>
@@ -2296,20 +2296,60 @@ function DirectoryPage() {
     <div className="page-content">
       <PageHeading eyebrow="COLLEGE PEOPLE" title="Faculty directory" description="Find visiting faculty and staff in your college." />
       {error && <ErrorBanner message={error} />}
-      <section className="panel">
-        <label className="directory-search">Search by name, ID, email, phone, or department
-          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Start typing to search…" />
-        </label>
+      <section className="panel directory-panel">
+        <div className="directory-toolbar">
+          <div className="directory-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search faculty and staff"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search name, employee ID, email, phone, or department"
+            />
+            {query && (
+              <button type="button" className="directory-clear" onClick={() => setQuery('')} aria-label="Clear search">
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          <span className="directory-count">
+            {loading ? 'Loading directory…' : `${filtered.length} of ${colleagues?.length || 0} people`}
+          </span>
+        </div>
         {loading ? <Loading /> : filtered.length ? <div className="directory-grid">
           {filtered.map((person) => (
             <article className="directory-card" key={person.id}>
-              <div className="avatar">{person.full_name.slice(0, 1)}</div>
-              <div className="directory-info">
-                <strong>{person.full_name}</strong>
-                <span>{person.designation || (person.role === 'faculty' ? 'Visiting faculty' : statusLabel(person.role))}</span>
-                <small>{person.department || 'No department'} · {person.employee_id}</small>
-                <a href={`mailto:${person.email}`}>{person.email}</a>
-                {person.phone && <a href={`tel:${person.phone}`}>{person.phone}</a>}
+              <div className="directory-avatar" aria-hidden="true">
+                {person.full_name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}
+              </div>
+              <div className="directory-card-content">
+                <div className="directory-card-heading">
+                  <div className="directory-name-block">
+                    <h2>{person.full_name}</h2>
+                    <span>{person.designation || (person.role === 'faculty' ? 'Visiting Faculty' : statusLabel(person.role))}</span>
+                  </div>
+                  <span className="directory-role">{person.role === 'faculty' ? 'Faculty' : statusLabel(person.role)}</span>
+                </div>
+                <div className="directory-meta">
+                  <span className="directory-department">
+                    <Building2 size={14} />
+                    {person.department || 'No department'}
+                  </span>
+                  <span className="directory-employee-id">{person.employee_id}</span>
+                </div>
+                <div className="directory-contact">
+                  <a href={`mailto:${person.email}`}>
+                    <Mail size={14} />
+                    <span>{person.email}</span>
+                  </a>
+                  {person.phone && (
+                    <a href={`tel:${person.phone}`}>
+                      <Phone size={14} />
+                      <span>{person.phone}</span>
+                    </a>
+                  )}
+                </div>
               </div>
             </article>
           ))}

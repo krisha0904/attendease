@@ -867,17 +867,19 @@ export function CourseSubjectManagementPage() {
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <div className="admin-inline-actions" style={{ justifyContent: 'flex-end' }}>
-                            <button
-                              type="button"
-                              className="button button-primary button-sm"
-                              onClick={() => {
-                                setAssigningSubject(s)
-                                setSelectedFacultyId('')
-                              }}
-                              title="Assign visiting faculty"
-                            >
-                              <UserPlus size={12} /> Assign
-                            </button>
+                            {s.assigned_faculty.length === 0 && (
+                              <button
+                                type="button"
+                                className="button button-primary button-sm"
+                                onClick={() => {
+                                  setAssigningSubject(s)
+                                  setSelectedFacultyId('')
+                                }}
+                                title="Assign visiting faculty"
+                              >
+                                <UserPlus size={12} /> Assign
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="button button-secondary button-sm"
@@ -1254,7 +1256,7 @@ export function CourseSubjectManagementPage() {
                     ))}
                   </select>
                   <small className="text-muted" style={{ fontSize: 10.5 }}>
-                    Faculty member will be authorized to punch attendance for lectures of this subject.
+                    One faculty member is assigned per subject and may teach both Theory and Practical sessions.
                   </small>
                 </div>
 

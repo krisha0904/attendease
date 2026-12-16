@@ -10,9 +10,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   Clock,
-  Coffee,
   Download,
-  Gauge,
   Globe,
   Image as ImageIcon,
   LogIn,
@@ -80,21 +78,6 @@ interface DepartmentOption {
   id: number
   name: string
   code: string
-}
-
-function formatDuration(mins: number): string {
-  if (!mins || mins <= 0) return '-'
-  const h = Math.floor(mins / 60)
-  const m = mins % 60
-  if (h > 0 && m > 0) return `${h}h ${m}min`
-  if (h > 0) return `${h}h`
-  return `${m}m`
-}
-
-function formatReqHours(mins: number): string {
-  if (!mins || mins <= 0) return '8h'
-  const hrs = mins / 60
-  return Number.isInteger(hrs) ? `${hrs}h` : `${hrs.toFixed(1)}h`
 }
 
 export function DailyAttendanceModule({
@@ -367,34 +350,19 @@ export function DailyAttendanceModule({
                         <LogIn size={13} className="th-icon-green" /> PUNCH IN / OUT (SHIFT ZONE)
                       </span>
                     </th>
-                    <th>
-                      <span className="daily-att-th">
-                        <Coffee size={13} className="th-icon-amber" /> TOTAL BREAK TIME
-                      </span>
-                    </th>
-                    <th>
-                      <span className="daily-att-th">
-                        <Clock size={13} className="th-icon-blue" /> TOTAL WORK TIME
-                      </span>
-                    </th>
-                    <th>
-                      <span className="daily-att-th">
-                        <Gauge size={13} className="th-icon-purple" /> TOTAL HOURS
-                      </span>
-                    </th>
                     <th style={{ width: 52 }} />
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="daily-att-empty">
+                      <td colSpan={4} className="daily-att-empty">
                         <RefreshCw size={18} className="admin-spin" /> Loading daily attendance...
                       </td>
                     </tr>
                   ) : paginatedRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="daily-att-empty">
+                      <td colSpan={4} className="daily-att-empty">
                         No attendance records found for the selected period.
                       </td>
                     </tr>
@@ -459,34 +427,6 @@ export function DailyAttendanceModule({
                               )}
                             </td>
 
-                            {/* TOTAL BREAK TIME */}
-                            <td>
-                              <div className="daily-att-metric">
-                                {row.total_break_minutes > 0 ? `${row.total_break_minutes}m` : '-'}
-                              </div>
-                              <div className="daily-att-sub">Quota: {row.break_quota_minutes}m</div>
-                            </td>
-
-                            {/* TOTAL WORK TIME */}
-                            <td>
-                              <div className="daily-att-metric">
-                                {formatDuration(row.total_working_minutes)}
-                              </div>
-                              <div className="daily-att-sub">Req: {formatReqHours(row.required_minutes)}</div>
-                            </td>
-
-                            {/* TOTAL HOURS */}
-                            <td>
-                              <div className="daily-att-metric">
-                                {formatDuration(row.total_working_minutes)}
-                              </div>
-                              {row.lectures_summary && (
-                                <div className="daily-att-sub" title={row.lectures_summary}>
-                                  {row.lectures_summary}
-                                </div>
-                              )}
-                            </td>
-
                             {/* EXPAND ARROW */}
                             <td className="daily-att-expand-cell">
                               <button
@@ -508,7 +448,7 @@ export function DailyAttendanceModule({
                           {/* EXPANDED TIMELINE */}
                           {isExpanded && (
                             <tr className="daily-att-timeline-row">
-                              <td colSpan={7}>
+                              <td colSpan={4}>
                                 <div className="daily-att-timeline">
                                   {row.timeline.length === 0 ? (
                                     <div className="daily-att-sub" style={{ padding: '6px 12px' }}>

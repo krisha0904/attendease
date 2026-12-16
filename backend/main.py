@@ -316,7 +316,7 @@ class InstitutionSettingsUpdate(BaseModel):
     require_gps_for_punch_in: bool | None = None
     require_gps_for_punch_out: bool | None = None
     face_match_threshold: float | None = None
-    lecture_punch_in_window_minutes: int | None = None
+    lecture_punch_in_window_minutes: int | None = Field(default=None, ge=1, le=60)
     lecture_punch_out_window_minutes: int | None = None
     max_otp_attempts: int | None = None
     otp_validity_minutes: int | None = None
@@ -1632,6 +1632,76 @@ def _faculty_availability_payload(a: models.FacultyAvailability) -> dict:
 
 WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
+
+def _same_subject(lecture: models.WeeklyLecture, subject_id: int | None, subject_title: str) -> bool:
+    if subject_id is not None and lecture.subject_id is not None:
+        return lecture.subject_id == subject_id
+    return lecture.subject.strip().casefold() == subject_title.strip().casefold()
+
+
+def _assert_subject_faculty_consistency(
+    db: Session,
+    college_id: int,
+    subject_id: int | None,
+    subject_title: str,
+    faculty_id: int,
+    exclude_lecture_id: int | None = None,
+) -> None:
+    if subject_id is not None:
+        assigned_faculty_ids = {
+            assignment.faculty_id
+            for assignment in db.query(models.FacultySubjectAssignment).filter(
+                models.FacultySubjectAssignment.college_id == college_id,
+                models.FacultySubjectAssignment.subject_id == subject_id,
+            ).all()
+        }
+        if len(assigned_faculty_ids) > 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Subject '{subject_title}' already has multiple faculty assignments. Resolve the existing assignments before adding another.",
+            )
+        if assigned_faculty_ids and faculty_id not in assigned_faculty_ids:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Subject '{subject_title}' is already assigned to another faculty member. One faculty member may teach both Theory and Practical.",
+            )
+
+    subject_query = db.query(models.WeeklyLecture).filter(
+        models.WeeklyLecture.college_id == college_id,
+        models.WeeklyLecture.is_active.is_(True),
+        or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
+    )
+    normalized_title = subject_title.strip().casefold()
+    if subject_id is not None:
+        subject_query = subject_query.filter(
+            or_(
+                models.WeeklyLecture.subject_id == subject_id,
+                and_(
+                    models.WeeklyLecture.subject_id.is_(None),
+                    func.lower(func.trim(models.WeeklyLecture.subject)) == normalized_title,
+                ),
+            )
+        )
+    else:
+        subject_query = subject_query.filter(
+            func.lower(func.trim(models.WeeklyLecture.subject)) == normalized_title
+        )
+    if exclude_lecture_id is not None:
+        subject_query = subject_query.filter(models.WeeklyLecture.id != exclude_lecture_id)
+
+    scheduled_faculty_ids = {lecture.user_id for lecture in subject_query.all()}
+    if len(scheduled_faculty_ids) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Subject '{subject_title}' already has timetable entries for multiple faculty. Resolve the existing timetable assignments before adding another.",
+        )
+    if scheduled_faculty_ids and faculty_id not in scheduled_faculty_ids:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Subject '{subject_title}' is already scheduled for another faculty member.",
+        )
+
+
 def _weekly_lecture_payload(lecture: models.WeeklyLecture) -> dict:
     sub_name = None
     sub_emp_id = None
@@ -1865,6 +1935,7 @@ def _lecture_occurrence_payload(
     start_time: time_type,
     end_time: time_type,
     record: models.LectureAttendanceRecord | None,
+    punch_in_window_minutes: int = 10,
     gps_verified: bool | None = None,
 ) -> dict:
     starts_at = datetime.combine(lecture_date, start_time)
@@ -1884,10 +1955,11 @@ def _lecture_occurrence_payload(
         if actual_start is not None and actual_end is not None and actual_end > actual_start
         else 0
     )
+    punch_in_deadline = starts_at + timedelta(minutes=punch_in_window_minutes)
     can_punch_in = bool(
         is_today
         and (record is None or record.punch_in_time is None)
-        and starts_at - timedelta(minutes=15) <= now <= ends_at
+        and starts_at - timedelta(minutes=punch_in_window_minutes) <= now <= punch_in_deadline
     )
     can_punch_out = bool(
         is_today
@@ -1902,7 +1974,7 @@ def _lecture_occurrence_payload(
         attendance_status = "in_progress"
     elif starts_at > now:
         attendance_status = "upcoming"
-    elif now > ends_at:
+    elif now > punch_in_deadline:
         attendance_status = "missed"
     else:
         attendance_status = "scheduled"
@@ -2023,6 +2095,8 @@ def _lecture_calendar_payload(
     )
     holiday_map = {h.date: h.name for h in holidays}
     gps_verified_dates = _gps_verified_dates_for_user(db, user.id, user.college_id, start_date, end_date)
+    policy = _active_policy(db, user.college_id)
+    punch_in_window_minutes = getattr(policy, "lecture_punch_in_window_minutes", 10) or 10
     records = (
         db.query(models.LectureAttendanceRecord)
         .filter(
@@ -2082,6 +2156,7 @@ def _lecture_calendar_payload(
                 lecture.start_time,
                 lecture.end_time,
                 weekly_records.get((current_date, lecture.id)),
+                punch_in_window_minutes=punch_in_window_minutes,
                 gps_verified=is_gps_ok,
             )
             for lecture in current_day_weekly
@@ -2099,6 +2174,7 @@ def _lecture_calendar_payload(
                 lecture.start_time,
                 lecture.end_time,
                 additional_records.get((current_date, lecture.id)),
+                punch_in_window_minutes=punch_in_window_minutes,
                 gps_verified=is_gps_ok,
             )
             for lecture in additional_by_date.get(current_date, [])
@@ -5382,7 +5458,7 @@ def create_app() -> FastAPI:
         rec_by_addl = {r.additional_lecture_request_id: r for r in records if r.additional_lecture_request_id}
 
         policy = _active_policy(db, user.college_id)
-        punch_in_win = getattr(policy, "lecture_punch_in_window_minutes", 15) or 15
+        punch_in_win = getattr(policy, "lecture_punch_in_window_minutes", 10) or 10
         punch_out_win = getattr(policy, "lecture_punch_out_window_minutes", 15) or 15
 
         today_items = []
@@ -5393,7 +5469,8 @@ def create_app() -> FastAPI:
             et_dt = datetime.combine(today, w.end_time)
 
             is_cancelled = (getattr(w, "status", "scheduled") or "scheduled").lower() == "cancelled"
-            can_in = (not is_cancelled) and (rec is None or rec.punch_in_time is None) and (st_dt - timedelta(minutes=punch_in_win) <= now <= et_dt)
+            punch_in_deadline = st_dt + timedelta(minutes=punch_in_win)
+            can_in = (not is_cancelled) and (rec is None or rec.punch_in_time is None) and (st_dt - timedelta(minutes=punch_in_win) <= now <= punch_in_deadline)
             can_out = (not is_cancelled) and (rec is not None and rec.punch_in_time is not None and rec.punch_out_time is None) and (rec.punch_in_time <= now <= et_dt + timedelta(minutes=punch_out_win))
 
             if is_cancelled:
@@ -5402,7 +5479,7 @@ def create_app() -> FastAPI:
                 item_status = "completed"
             elif rec and rec.punch_in_time:
                 item_status = "in_progress"
-            elif now > et_dt and not rec:
+            elif now > punch_in_deadline and not rec:
                 item_status = "missed"
             elif can_in:
                 item_status = "punch_in_available"
@@ -5418,7 +5495,7 @@ def create_app() -> FastAPI:
             div_title = f"Semester {sem}" if sem else "Section A"
 
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = et_dt.strftime("%I:%M %p")
+            win_end = punch_in_deadline.strftime("%I:%M %p")
             punch_win_str = f"{win_start} – {win_end}"
 
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
@@ -5460,14 +5537,15 @@ def create_app() -> FastAPI:
             st_dt = datetime.combine(today, st)
             et_dt = datetime.combine(today, et)
 
-            can_in = (rec is None or rec.punch_in_time is None) and (st_dt - timedelta(minutes=punch_in_win) <= now <= et_dt)
+            punch_in_deadline = st_dt + timedelta(minutes=punch_in_win)
+            can_in = (rec is None or rec.punch_in_time is None) and (st_dt - timedelta(minutes=punch_in_win) <= now <= punch_in_deadline)
             can_out = (rec is not None and rec.punch_in_time is not None and rec.punch_out_time is None) and (rec.punch_in_time <= now <= et_dt + timedelta(minutes=punch_out_win))
 
             if rec and rec.punch_out_time:
                 item_status = "completed"
             elif rec and rec.punch_in_time:
                 item_status = "in_progress"
-            elif now > et_dt and not rec:
+            elif now > punch_in_deadline and not rec:
                 item_status = "missed"
             elif can_in:
                 item_status = "punch_in_available"
@@ -5477,7 +5555,7 @@ def create_app() -> FastAPI:
                 item_status = "scheduled"
 
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = et_dt.strftime("%I:%M %p")
+            win_end = punch_in_deadline.strftime("%I:%M %p")
             punch_win_str = f"{win_start} – {win_end}"
 
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
@@ -5546,7 +5624,7 @@ def create_app() -> FastAPI:
             st_dt = datetime.combine(tomorrow, w.start_time)
             et_dt = datetime.combine(tomorrow, w.end_time)
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = et_dt.strftime("%I:%M %p")
+            win_end = (st_dt + timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
             hrs = dur_mins // 60
             rem_mins = dur_mins % 60
@@ -5582,7 +5660,7 @@ def create_app() -> FastAPI:
             st_dt = datetime.combine(tomorrow, st)
             et_dt = datetime.combine(tomorrow, et)
             win_start = (st_dt - timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
-            win_end = et_dt.strftime("%I:%M %p")
+            win_end = (st_dt + timedelta(minutes=punch_in_win)).strftime("%I:%M %p")
             dur_mins = int((et_dt - st_dt).total_seconds() // 60)
             hrs = dur_mins // 60
             rem_mins = dur_mins % 60
@@ -7501,6 +7579,8 @@ def create_app() -> FastAPI:
             if item.additional_lecture_request_id is not None
         }
         now = _attendance_now()
+        policy = _active_policy(db, user.college_id)
+        punch_in_window_minutes = getattr(policy, "lecture_punch_in_window_minutes", 10) or 10
 
         occurrences = [
             _lecture_occurrence_payload(
@@ -7515,6 +7595,7 @@ def create_app() -> FastAPI:
                 lecture.start_time,
                 lecture.end_time,
                 weekly_records.get(lecture.id),
+                punch_in_window_minutes=punch_in_window_minutes,
             )
             for lecture in weekly_lectures
         ]
@@ -7531,6 +7612,7 @@ def create_app() -> FastAPI:
                 lecture.start_time,
                 lecture.end_time,
                 additional_records.get(lecture.id),
+                punch_in_window_minutes=punch_in_window_minutes,
             )
             for lecture in additional_lectures
         )
@@ -7740,7 +7822,7 @@ def create_app() -> FastAPI:
         end_at = datetime.combine(payload.lecture_date, end_time)
 
         policy = _active_policy(db, user.college_id)
-        punch_in_win = getattr(policy, "lecture_punch_in_window_minutes", 15) or 15
+        punch_in_win = getattr(policy, "lecture_punch_in_window_minutes", 10) or 10
         punch_out_win = getattr(policy, "lecture_punch_out_window_minutes", 15) or 15
 
         def validate_action_window(
@@ -7754,8 +7836,11 @@ def create_app() -> FastAPI:
                     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You have already punched in to this lecture.")
                 if now < start_at - timedelta(minutes=punch_in_win):
                     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Lecture punch-in opens {punch_in_win} minutes before the scheduled start.")
-                if now > end_at:
-                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The lecture punch-in window has closed.")
+                if now > start_at + timedelta(minutes=punch_in_win):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Lecture punch-in is only allowed up to {punch_in_win} minutes after the scheduled start.",
+                    )
             else:
                 if record is None or record.punch_in_time is None or record.punch_out_time is not None:
                     raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Punch in to this lecture before punching out.")
@@ -8079,18 +8164,27 @@ def create_app() -> FastAPI:
                 models.Subject.id == payload.subject_id,
                 models.Subject.college_id == admin.college_id,
             ).first()
-            if sub:
-                if not subject_title:
-                    subject_title = sub.name
-                if sub.department_id and not department_id:
-                    department_id = sub.department_id
-                if sub.course_id and not payload.course_id:
-                    payload.course_id = sub.course_id
-                if sub.semester and not payload.semester:
-                    payload.semester = sub.semester
+            if not sub:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
+            if not subject_title:
+                subject_title = sub.name
+            if sub.department_id and not department_id:
+                department_id = sub.department_id
+            if sub.course_id and not payload.course_id:
+                payload.course_id = sub.course_id
+            if sub.semester and not payload.semester:
+                payload.semester = sub.semester
 
         if not subject_title:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Subject title or valid subject ID is required.")
+
+        _assert_subject_faculty_consistency(
+            db,
+            admin.college_id,
+            payload.subject_id,
+            subject_title,
+            teacher.id,
+        )
 
         # Course mapping & autofill
         course_name_val = payload.course_name.strip() if payload.course_name else None
@@ -8119,8 +8213,12 @@ def create_app() -> FastAPI:
             models.WeeklyLecture.is_active.is_(True),
             or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
         ).all()
-        if any(lec.subject.strip().lower() != subject_title.lower() for lec in other_active_lecs):
-            existing_subj = other_active_lecs[0].subject
+        conflicting_subject = next(
+            (lec for lec in other_active_lecs if not _same_subject(lec, payload.subject_id, subject_title)),
+            None,
+        )
+        if conflicting_subject:
+            existing_subj = conflicting_subject.subject
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Single-Subject Rule: {teacher.full_name} is assigned to '{existing_subj}'. Each visiting faculty teaches only one specific subject.",
@@ -8251,14 +8349,34 @@ def create_app() -> FastAPI:
             if rm_obj:
                 target_room = f"{rm_obj.building} - {rm_obj.room_number}" if rm_obj.building else rm_obj.room_number
 
-        # Resolve target subject for single-subject & daily cap validation
+        # Resolve target subject for faculty assignment, single-subject, and daily cap validation
         target_subject = lecture.subject
+        target_subject_id = lecture.subject_id
         if payload.subject_id is not None:
             sub_chk = db.query(models.Subject).filter(models.Subject.id == payload.subject_id, models.Subject.college_id == admin.college_id).first()
-            if sub_chk:
-                target_subject = sub_chk.name
+            if not sub_chk:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
+            target_subject = payload.subject.strip() if payload.subject else sub_chk.name
+            target_subject_id = sub_chk.id
         elif payload.subject is not None:
             target_subject = payload.subject.strip()
+            if target_subject.casefold() != lecture.subject.strip().casefold():
+                target_subject_id = None
+
+        subject_or_faculty_changed = (
+            target_user_id != lecture.user_id
+            or target_subject_id != lecture.subject_id
+            or target_subject.casefold() != lecture.subject.strip().casefold()
+        )
+        if subject_or_faculty_changed:
+            _assert_subject_faculty_consistency(
+                db,
+                admin.college_id,
+                target_subject_id,
+                target_subject,
+                target_user_id,
+                exclude_lecture_id=lecture.id,
+            )
 
         fac_other_lecs = db.query(models.WeeklyLecture).filter(
             models.WeeklyLecture.id != lecture.id,
@@ -8267,10 +8385,14 @@ def create_app() -> FastAPI:
             models.WeeklyLecture.is_active.is_(True),
             or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
         ).all()
-        if any(lec.subject.strip().lower() != target_subject.lower() for lec in fac_other_lecs):
+        conflicting_subject = next(
+            (lec for lec in fac_other_lecs if not _same_subject(lec, target_subject_id, target_subject)),
+            None,
+        )
+        if conflicting_subject:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Single-Subject Rule: Faculty is already assigned to '{fac_other_lecs[0].subject}'. Each visiting faculty teaches only one specific subject.",
+                detail=f"Single-Subject Rule: Faculty is already assigned to '{conflicting_subject.subject}'. Each visiting faculty teaches only one specific subject.",
             )
         if sum(1 for lec in fac_other_lecs if lec.day_of_week == target_day) >= 2:
             day_str = WEEKDAY_NAMES[target_day] if 0 <= target_day < len(WEEKDAY_NAMES) else f"Day {target_day}"
@@ -12891,13 +13013,31 @@ def create_app() -> FastAPI:
         if not sub:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
 
-        # Sync assignments
+        # Keep one faculty assignment per subject; duplicate legacy assignments are left untouched.
         existing_assignments = db.query(models.FacultySubjectAssignment).filter(
-            models.FacultySubjectAssignment.subject_id == subject_id
+            models.FacultySubjectAssignment.subject_id == subject_id,
+            models.FacultySubjectAssignment.college_id == admin.college_id,
         ).all()
         existing_fids = {a.faculty_id for a in existing_assignments}
+        requested_fids = set(payload.faculty_ids)
+        new_fids = requested_fids - existing_fids
 
-        for fid in payload.faculty_ids:
+        if len(new_fids) > 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A subject can have only one assigned faculty member. That faculty member may teach both Theory and Practical.",
+            )
+        if new_fids:
+            faculty_id = next(iter(new_fids))
+            _assert_subject_faculty_consistency(
+                db,
+                admin.college_id,
+                sub.id,
+                sub.name,
+                faculty_id,
+            )
+
+        for fid in new_fids:
             if fid not in existing_fids:
                 db.add(models.FacultySubjectAssignment(
                     college_id=admin.college_id,
@@ -13391,7 +13531,7 @@ def create_app() -> FastAPI:
                 require_gps_for_punch_out=True,
                 require_gps_for_breaks=False,
                 face_match_threshold=0.363,
-                lecture_punch_in_window_minutes=15,
+                lecture_punch_in_window_minutes=10,
                 lecture_punch_out_window_minutes=15,
                 max_otp_attempts=3,
                 otp_validity_minutes=5,
@@ -13442,7 +13582,7 @@ def create_app() -> FastAPI:
                 "require_gps_for_punch_in": pol.require_gps_for_punch_in if pol else True,
                 "require_gps_for_punch_out": pol.require_gps_for_punch_out if pol else True,
                 "face_match_threshold": getattr(pol, "face_match_threshold", 0.363) or 0.363,
-                "lecture_punch_in_window_minutes": getattr(pol, "lecture_punch_in_window_minutes", 15) or 15,
+                "lecture_punch_in_window_minutes": getattr(pol, "lecture_punch_in_window_minutes", 10) or 10,
                 "lecture_punch_out_window_minutes": getattr(pol, "lecture_punch_out_window_minutes", 15) or 15,
                 "max_otp_attempts": pol.max_otp_attempts if pol else 3,
                 "otp_validity_minutes": pol.otp_validity_minutes if pol else 5,

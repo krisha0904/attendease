@@ -11,13 +11,14 @@ AttendEase is a college attendance web app for visiting faculty and staff. It us
 - A focused user dashboard with four daily lecture summary cards, weekly teaching-hour totals, a next-lecture card, today's schedule and per-lecture punch controls, and important notification pop-ups.
 - A personal monthly attendance tracker with workday totals, recorded late/early/half-day/overtime details, leave request status, and a lecture-aware calendar that distinguishes attended, missed, upcoming, and unscheduled days.
 - Admin-managed weekly timetables and faculty/staff additional-lecture requests with department-scoped approval.
+- Each subject is assigned to one faculty member; that faculty can have separate Theory and Practical timetable sessions for the same subject.
 - Department-specific GPS geofences for attendance punch verification.
 - Visiting faculty and staff accounts, departments, and working shifts.
 - A searchable college faculty directory with email and phone links.
 - Leave requests, approvals, notifications, and daily attendance CSV reports.
 - Role-based screens for faculty/staff, HODs, and the college administrator.
 
-Workday attendance and per-lecture attendance are recorded separately. Dashboard hours compare elapsed scheduled lecture time against lecture punch records; future class time is not counted as missed. Lecture punch-in opens 15 minutes before the scheduled start and closes at the scheduled end; punch-out closes 15 minutes after the scheduled end. Approved additional lectures can also be punched. GPS punch verification checks the configured geofence for the faculty member's assigned department, not the college's campus boundary. Email delivery requires SMTP configuration. Face liveness runs locally with the bundled MiniFASNet ONNX models; the model has not been independently validated for this application's cameras or deployment and this college project is not production-hardened.
+Workday attendance and per-lecture attendance are recorded separately. Dashboard hours compare elapsed scheduled lecture time against lecture punch records; future class time is not counted as missed. Lecture punch-in opens 10 minutes before its scheduled start and closes 10 minutes after the start (configurable in Institution Settings); punch-out closes 15 minutes after the scheduled end. Approved additional lectures can also be punched. GPS punch verification checks the configured geofence for the faculty member's assigned department, not the college's campus boundary. Email delivery requires SMTP configuration. Face liveness runs locally with the bundled MiniFASNet ONNX models; the model has not been independently validated for this application's cameras or deployment and this college project is not production-hardened.
 
 ## Prerequisites
 

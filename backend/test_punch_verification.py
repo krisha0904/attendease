@@ -341,7 +341,7 @@ def test_desktop_accuracy_bounds_and_faculty_dashboard_lecture_lifecycle(client)
     assert lec["can_punch_in"] is True
     assert lec["can_punch_out"] is False
     assert lec["punch_out_window_closed"] is False
-    assert "10:00 AM" in lec["allowed_punch_in_window"]
+    assert "9:10 AM" in lec["allowed_punch_in_window"]
 
     # 3. Punch in at 09:05 -> missing accuracy in lecture punch-in is rejected (not silently faked as 10m)
     ch_in = test_client.post("/biometrics/challenge", json={"action": "lecture_punch_in"}, headers=headers)
@@ -514,6 +514,54 @@ def test_location_check_uses_assigned_department_geofence_only(client):
     assert department_location.status_code == 200
     assert department_location.json()["location_verified"] is True
     assert department_location.json()["within_range"] is True
+
+
+def test_lecture_punch_in_grace_window_is_ten_minutes_around_start(client):
+    test_client, test_sessions, monkeypatch = client
+    now_holder = [datetime.datetime(2026, 12, 14, 11, 20)]
+    monkeypatch.setattr(main, "_attendance_now", lambda: now_holder[0])
+
+    with test_sessions() as db:
+        _, lecture_id, token = _seed_punch_fixture(db, now_holder[0])
+        lecture = db.query(models.WeeklyLecture).filter(models.WeeklyLecture.id == lecture_id).first()
+        lecture.start_time = datetime.time(11, 30)
+        lecture.end_time = datetime.time(12, 30)
+        db.commit()
+
+    headers = {"Authorization": f"Bearer {token}"}
+
+    def get_lecture():
+        response = test_client.get("/faculty/dashboard", headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()["today_lectures"][0]
+
+    assert get_lecture()["can_punch_in"] is True
+    assert get_lecture()["allowed_punch_in_window"] == "11:20 AM – 11:40 AM"
+
+    now_holder[0] = datetime.datetime(2026, 12, 14, 11, 19, 59)
+    assert get_lecture()["can_punch_in"] is False
+
+    now_holder[0] = datetime.datetime(2026, 12, 14, 11, 40)
+    assert get_lecture()["can_punch_in"] is True
+
+    now_holder[0] = datetime.datetime(2026, 12, 14, 11, 40, 1)
+    expired = get_lecture()
+    assert expired["can_punch_in"] is False
+    assert expired["status"] == "missed"
+
+    now_holder[0] = datetime.datetime(2026, 12, 14, 12, 0)
+    late_punch = test_client.post(
+        "/lecture-attendance/punch_in",
+        json={
+            "source_type": "weekly",
+            "schedule_id": lecture_id,
+            "lecture_date": "2026-12-14",
+            "idempotency_key": "late-punch-in-000001",
+        },
+        headers=headers,
+    )
+    assert late_punch.status_code == 409
+    assert "10 minutes after the scheduled start" in late_punch.json()["detail"]
 
 
 def test_auto_sync_preserves_alembic_version_table():
@@ -810,3 +858,181 @@ def test_admin_approvals_and_user_bank_pan_profile(client):
     )
     assert third_same_day.status_code == 409
     assert "maximum 2 lectures per day" in third_same_day.json()["detail"].lower()
+
+
+def test_one_faculty_can_teach_both_subject_components(client):
+    test_client, test_sessions, _ = client
+    now_dt = datetime.datetime(2026, 12, 14, 9, 5)
+
+    with test_sessions() as db:
+        faculty_id, seeded_lecture_id, _ = _seed_punch_fixture(db, now_dt)
+        db.query(models.WeeklyLecture).filter(
+            models.WeeklyLecture.id == seeded_lecture_id
+        ).delete()
+        college = db.query(models.College).first()
+        department = db.query(models.Department).first()
+
+        other_faculty = models.User(
+            college_id=college.id,
+            department_id=department.id,
+            employee_id="VF-9002",
+            full_name="Dr. Tanisha Shah",
+            email="tanisha.pv@attendease.edu",
+            username="tanisha.pv",
+            password_hash=hash_password("Password@12345"),
+            role=models.UserRole.FACULTY,
+            is_active=True,
+        )
+        third_faculty = models.User(
+            college_id=college.id,
+            department_id=department.id,
+            employee_id="VF-9003",
+            full_name="Dr. Legacy Faculty",
+            email="legacy.pv@attendease.edu",
+            username="legacy.pv",
+            password_hash=hash_password("Password@12345"),
+            role=models.UserRole.FACULTY,
+            is_active=True,
+        )
+        subject = models.Subject(
+            college_id=college.id,
+            department_id=department.id,
+            name="Computer Vision",
+            code="CV-101",
+            subject_type="Theory",
+            is_active=True,
+        )
+        legacy_subject = models.Subject(
+            college_id=college.id,
+            department_id=department.id,
+            name="Legacy Shared Subject",
+            code="LEG-101",
+            subject_type="Theory",
+            is_active=True,
+        )
+        admin = models.User(
+            college_id=college.id,
+            department_id=department.id,
+            employee_id="ADM-SUBJECT",
+            full_name="Subject Admin",
+            email="subject_admin@attendease.edu",
+            username="subject_admin",
+            password_hash=hash_password("Password@12345"),
+            role=models.UserRole.SUPER_ADMIN,
+            is_active=True,
+        )
+        db.add_all([other_faculty, third_faculty, subject, legacy_subject, admin])
+        db.flush()
+        db.add_all([
+            models.FacultySubjectAssignment(
+                college_id=college.id,
+                faculty_id=faculty_id,
+                subject_id=legacy_subject.id,
+            ),
+            models.FacultySubjectAssignment(
+                college_id=college.id,
+                faculty_id=other_faculty.id,
+                subject_id=legacy_subject.id,
+            ),
+        ])
+        admin_session = models.UserSession(
+            user_id=admin.id,
+            refresh_token_hash=f"adm-sub-{secrets.token_urlsafe(8)}",
+            is_active=True,
+            expires_at=main._utcnow() + datetime.timedelta(days=1),
+            last_used=now_dt,
+        )
+        db.add(admin_session)
+        db.commit()
+        subject_id = subject.id
+        other_faculty_id = other_faculty.id
+        third_faculty_id = third_faculty.id
+        legacy_subject_id = legacy_subject.id
+        admin_headers = {
+            "Authorization": f"Bearer {main._make_access_token(admin, admin_session.id)}"
+        }
+
+    assigned = test_client.post(
+        f"/admin/academic/subjects/{subject_id}/assign-faculty",
+        json={"faculty_ids": [faculty_id]},
+        headers=admin_headers,
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    theory = test_client.post(
+        "/admin/timetable",
+        json={
+            "user_id": faculty_id,
+            "subject_id": subject_id,
+            "day_of_week": 0,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "lecture_type": "Theory",
+            "room": "CV-101",
+        },
+        headers=admin_headers,
+    )
+    assert theory.status_code == 201, theory.text
+    assert theory.json()["lecture_type"] == "Theory"
+
+    practical = test_client.post(
+        "/admin/timetable",
+        json={
+            "user_id": faculty_id,
+            "subject_id": subject_id,
+            "day_of_week": 0,
+            "start_time": "10:00",
+            "end_time": "11:00",
+            "lecture_type": "Lab",
+            "room": "CV-Lab",
+        },
+        headers=admin_headers,
+    )
+    assert practical.status_code == 201, practical.text
+    assert practical.json()["lecture_type"] == "Lab"
+
+    other_assignment = test_client.post(
+        f"/admin/academic/subjects/{subject_id}/assign-faculty",
+        json={"faculty_ids": [other_faculty_id]},
+        headers=admin_headers,
+    )
+    assert other_assignment.status_code == 409
+    assert "one faculty member" in other_assignment.json()["detail"].lower()
+
+    other_schedule = test_client.post(
+        "/admin/timetable",
+        json={
+            "user_id": other_faculty_id,
+            "subject_id": subject_id,
+            "day_of_week": 1,
+            "start_time": "09:00",
+            "end_time": "10:00",
+            "lecture_type": "Theory",
+            "room": "CV-102",
+        },
+        headers=admin_headers,
+    )
+    assert other_schedule.status_code == 409
+    assert "already assigned to another faculty" in other_schedule.json()["detail"].lower()
+
+    other_update = test_client.put(
+        f"/admin/timetable/{theory.json()['id']}",
+        json={"user_id": other_faculty_id},
+        headers=admin_headers,
+    )
+    assert other_update.status_code == 409
+
+    legacy_assignment = test_client.post(
+        f"/admin/academic/subjects/{legacy_subject_id}/assign-faculty",
+        json={"faculty_ids": [third_faculty_id]},
+        headers=admin_headers,
+    )
+    assert legacy_assignment.status_code == 409
+    with test_sessions() as db:
+        legacy_faculty_ids = {
+            assignment.faculty_id
+            for assignment in db.query(models.FacultySubjectAssignment).filter(
+                models.FacultySubjectAssignment.subject_id == legacy_subject_id
+            ).all()
+        }
+    assert legacy_faculty_ids == {faculty_id, other_faculty_id}

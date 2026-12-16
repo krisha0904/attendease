@@ -40,7 +40,7 @@ export function InstitutionSettingsPage() {
   const [requireGpsIn, setRequireGpsIn] = useState(true)
   const [requireGpsOut, setRequireGpsOut] = useState(true)
   const [faceMatchThreshold, setFaceMatchThreshold] = useState(0.363)
-  const [punchInWindow, setPunchInWindow] = useState(15)
+  const [punchInWindow, setPunchInWindow] = useState(10)
   const [punchOutWindow, setPunchOutWindow] = useState(15)
   const [maxOtpAttempts, setMaxOtpAttempts] = useState(3)
   const [otpValidityMinutes, setOtpValidityMinutes] = useState(5)
@@ -73,7 +73,7 @@ export function InstitutionSettingsPage() {
         setRequireGpsIn(policy.require_gps_for_punch_in ?? true)
         setRequireGpsOut(policy.require_gps_for_punch_out ?? true)
         setFaceMatchThreshold(policy.face_match_threshold ?? 0.363)
-        setPunchInWindow(policy.lecture_punch_in_window_minutes ?? 15)
+        setPunchInWindow(policy.lecture_punch_in_window_minutes ?? 10)
         setPunchOutWindow(policy.lecture_punch_out_window_minutes ?? 15)
         setMaxOtpAttempts(policy.max_otp_attempts ?? 3)
         setOtpValidityMinutes(policy.otp_validity_minutes ?? 5)
@@ -332,13 +332,13 @@ export function InstitutionSettingsPage() {
               </div>
             </label>
             <label>
-              Lecture Punch-In Window (mins before scheduled start)
+              Lecture Punch-In Grace Period (minutes before and after scheduled start)
               <input
                 type="number"
                 min="5"
                 max="60"
                 value={punchInWindow}
-                onChange={(e) => setPunchInWindow(parseInt(e.target.value) || 15)}
+                onChange={(e) => setPunchInWindow(parseInt(e.target.value) || 10)}
                 required
               />
             </label>

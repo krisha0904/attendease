@@ -500,7 +500,7 @@ class AttendancePolicy(Base):
     require_gps_for_punch_out = Column(Boolean, default=True)
     require_gps_for_breaks = Column(Boolean, default=False)
     face_match_threshold = Column(Float, default=0.363)
-    lecture_punch_in_window_minutes = Column(Integer, default=15)
+    lecture_punch_in_window_minutes = Column(Integer, default=10)
     lecture_punch_out_window_minutes = Column(Integer, default=15)
     max_otp_attempts = Column(Integer, default=3)
     otp_validity_minutes = Column(Integer, default=5)
