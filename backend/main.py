@@ -1639,6 +1639,12 @@ def _same_subject(lecture: models.WeeklyLecture, subject_id: int | None, subject
     return lecture.subject.strip().casefold() == subject_title.strip().casefold()
 
 
+def _same_course(lecture: models.WeeklyLecture, course_id: int | None, course_name: str | None) -> bool:
+    if course_id is not None and lecture.course_id is not None:
+        return lecture.course_id == course_id
+    return (lecture.course_name or "").strip().casefold() == (course_name or "").strip().casefold()
+
+
 def _assert_subject_faculty_consistency(
     db: Session,
     college_id: int,
@@ -8214,14 +8220,18 @@ def create_app() -> FastAPI:
             or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
         ).all()
         conflicting_subject = next(
-            (lec for lec in other_active_lecs if not _same_subject(lec, payload.subject_id, subject_title)),
+            (
+                lec for lec in other_active_lecs
+                if _same_course(lec, payload.course_id, payload.course_name)
+                and not _same_subject(lec, payload.subject_id, subject_title)
+            ),
             None,
         )
         if conflicting_subject:
             existing_subj = conflicting_subject.subject
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Single-Subject Rule: {teacher.full_name} is assigned to '{existing_subj}'. Each visiting faculty teaches only one specific subject.",
+                detail=f"Single-Subject Rule: {teacher.full_name} is assigned to '{existing_subj}' in this course. Each visiting faculty teaches only one specific subject per course (Theory and Practical for the same subject are allowed).",
             )
         same_day_count = sum(1 for lec in other_active_lecs if lec.day_of_week == payload.day_of_week)
         if same_day_count >= 2:
@@ -8385,14 +8395,20 @@ def create_app() -> FastAPI:
             models.WeeklyLecture.is_active.is_(True),
             or_(models.WeeklyLecture.status.is_(None), models.WeeklyLecture.status != "cancelled"),
         ).all()
+        target_course_id = payload.course_id if payload.course_id is not None else lecture.course_id
+        target_course_name = payload.course_name if payload.course_name is not None else lecture.course_name
         conflicting_subject = next(
-            (lec for lec in fac_other_lecs if not _same_subject(lec, target_subject_id, target_subject)),
+            (
+                lec for lec in fac_other_lecs
+                if _same_course(lec, target_course_id, target_course_name)
+                and not _same_subject(lec, target_subject_id, target_subject)
+            ),
             None,
         )
         if conflicting_subject:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Single-Subject Rule: Faculty is already assigned to '{conflicting_subject.subject}'. Each visiting faculty teaches only one specific subject.",
+                detail=f"Single-Subject Rule: Faculty is already assigned to '{conflicting_subject.subject}' in this course. Each visiting faculty teaches only one specific subject per course (Theory and Practical for the same subject are allowed).",
             )
         if sum(1 for lec in fac_other_lecs if lec.day_of_week == target_day) >= 2:
             day_str = WEEKDAY_NAMES[target_day] if 0 <= target_day < len(WEEKDAY_NAMES) else f"Day {target_day}"
@@ -13036,6 +13052,27 @@ def create_app() -> FastAPI:
                 sub.name,
                 faculty_id,
             )
+            # Per-course single-subject rule: one visiting faculty can teach in multiple courses,
+            # but within a single course they can only be assigned to one subject (Theory & Practical allowed).
+            existing_fac_assignments = (
+                db.query(models.Subject)
+                .join(
+                    models.FacultySubjectAssignment,
+                    models.FacultySubjectAssignment.subject_id == models.Subject.id,
+                )
+                .filter(
+                    models.FacultySubjectAssignment.college_id == admin.college_id,
+                    models.FacultySubjectAssignment.faculty_id == faculty_id,
+                    models.Subject.course_id == sub.course_id,
+                )
+                .all()
+            )
+            for existing_sub in existing_fac_assignments:
+                if existing_sub.name.strip().casefold() != sub.name.strip().casefold():
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Single-Subject Rule: Faculty is already assigned to '{existing_sub.name}' in this course. Each visiting faculty teaches only one specific subject per course (Theory and Practical for the same subject are allowed).",
+                    )
 
         for fid in new_fids:
             if fid not in existing_fids:
