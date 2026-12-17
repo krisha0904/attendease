@@ -1,5 +1,4 @@
 import calendar
-import csv
 import hashlib
 import hmac
 import io
@@ -31,13 +30,56 @@ import liveness_service
 from timesheet_export import (
     build_admin_timesheet_summary_pdf,
     build_admin_timesheet_summary_xlsx,
+    build_table_xlsx,
     build_timesheet_pdf,
     build_timesheet_xlsx,
+    read_xlsx_rows,
 )
 from password_service import hash_password, verify_password
 from database import Base, engine, get_db
 
 load_dotenv()
+
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx_download(content: bytes, filename: str) -> StreamingResponse:
+    return StreamingResponse(
+        io.BytesIO(content),
+        media_type=XLSX_MEDIA_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _excel_date_value(value: str) -> date | None:
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    try:
+        return date.fromisoformat(cleaned[:10])
+    except ValueError:
+        try:
+            serial = float(cleaned)
+        except ValueError:
+            return None
+        if serial < 1:
+            return None
+        return date(1899, 12, 30) + timedelta(days=int(serial))
+
+
+def _excel_time_value(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        return cleaned
+    try:
+        fraction = float(cleaned)
+    except ValueError:
+        return cleaned
+    if not 0 <= fraction < 1:
+        return cleaned
+    minutes = round(fraction * 24 * 60) % (24 * 60)
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
 
 JWT_ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15"))
@@ -2299,8 +2341,8 @@ def _auto_sync_missing_columns(target_engine):
                             else:
                                 day_kept[dow] += 1
                     if deactivate_ids:
-                        ids_csv = ",".join(str(int(x)) for x in deactivate_ids)
-                        conn.execute(text(f"UPDATE weekly_lectures SET is_active = 0 WHERE id IN ({ids_csv})"))
+                        ids_list = ",".join(str(int(x)) for x in deactivate_ids)
+                        conn.execute(text(f"UPDATE weekly_lectures SET is_active = 0 WHERE id IN ({ids_list})"))
                         conn.commit()
                 except Exception as ex:
                     logger.warning(f"Could not normalize weekly_lectures limits: {ex}")
@@ -6816,45 +6858,9 @@ def create_app() -> FastAPI:
                 media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 headers={"Content-Disposition": f'attachment; filename="{base_name}.xlsx"'},
             )
-
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow([
-            "Employee Name",
-            "Employee ID",
-            "Date",
-            "Day",
-            "Course / Unit",
-            "Activity Category",
-            "Subject / Ref Code",
-            "Task Title / Work Description",
-            "Work Hours",
-            "Daily Total",
-        ])
-        for day in payload["days"]:
-            for idx, entry in enumerate(day["entries"]):
-                writer.writerow([
-                    emp["full_name"],
-                    emp["employee_id"],
-                    day["date_formatted"],
-                    day["day_short"],
-                    entry["project"],
-                    entry["task_category"],
-                    entry["task_no"],
-                    entry["task_title"],
-                    f"{entry['work_hours']:.1f}",
-                    f"{day['daily_total']:.1f}" if idx == 0 else "",
-                ])
-        writer.writerow([
-            "", "", "", "", "", "", "",
-            "TOTAL LOGGED WORK HOURS",
-            f"{payload['summary']['total_work_hours']:.1f}",
-            f"{payload['summary']['total_work_hours']:.1f}",
-        ])
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="{base_name}.csv"'},
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported export format. Choose PDF or Excel.",
         )
 
     @app.get("/timesheet/mine")
@@ -7371,6 +7377,86 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lecture not found.")
         lec.is_active = False
         db.commit()
+
+    @app.get("/timetable/bulk-import/template.xlsx")
+    def timetable_import_template(user: models.User = Depends(get_current_user)):
+        content = build_table_xlsx(
+            "Schedule Import",
+            ["Date", "Subject", "Course", "Start Time", "End Time", "Room", "Faculty Employee ID"],
+            [],
+        )
+        return _xlsx_download(content, "attendease_schedule_template.xlsx")
+
+    @app.post("/timetable/bulk-import/preview")
+    async def preview_timetable_import(
+        request: Request,
+        user: models.User = Depends(get_current_user),
+    ):
+        content = await request.body()
+        if len(content) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Excel file must be 10 MB or smaller.")
+        try:
+            sheet_rows = read_xlsx_rows(content)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if len(sheet_rows) < 2:
+            raise HTTPException(status_code=400, detail="The Excel sheet must include a header row and at least one schedule record.")
+
+        headers = [header.strip().lower().replace("_", " ") for header in sheet_rows[0]]
+
+        def find_column(*terms: str) -> int:
+            return next(
+                (index for index, header in enumerate(headers) if any(term in header for term in terms)),
+                -1,
+            )
+
+        date_index = find_column("date")
+        subject_index = find_column("subject", "topic", "title", "paper")
+        course_index = find_column("course", "class", "semester", "batch", "program")
+        start_index = find_column("start", "from")
+        end_index = find_column("end", "to")
+        room_index = find_column("room", "lab", "hall")
+        employee_index = find_column("faculty employee", "employee id", "employee", "teacher")
+        if date_index < 0 or subject_index < 0:
+            raise HTTPException(status_code=400, detail="Excel headers must include Date and Subject.")
+
+        preview_rows = []
+        errors = []
+        for row_number, values in enumerate(sheet_rows[1:], start=2):
+            if not any(value.strip() for value in values):
+                continue
+            value_at = lambda index, default="": values[index].strip() if 0 <= index < len(values) else default
+            lecture_date = _excel_date_value(value_at(date_index))
+            subject = value_at(subject_index)
+            start_text = _excel_time_value(value_at(start_index, "09:00")) or "09:00"
+            end_text = _excel_time_value(value_at(end_index, "10:00")) or "10:00"
+            try:
+                start_value = time_type.fromisoformat(start_text)
+                end_value = time_type.fromisoformat(end_text)
+            except ValueError:
+                errors.append(f"Row {row_number}: Start Time and End Time must use HH:MM format.")
+                continue
+            if lecture_date is None:
+                errors.append(f"Row {row_number}: Date is invalid. Use YYYY-MM-DD or an Excel date.")
+                continue
+            if not subject:
+                errors.append(f"Row {row_number}: Subject is missing.")
+                continue
+            if end_value <= start_value:
+                errors.append(f"Row {row_number}: End Time must be after Start Time.")
+                continue
+
+            preview_rows.append({
+                "id": f"excel-row-{row_number}",
+                "date": lecture_date.isoformat(),
+                "subject": subject,
+                "course": value_at(course_index),
+                "startTime": start_value.strftime("%H:%M"),
+                "endTime": end_value.strftime("%H:%M"),
+                "room": value_at(room_index),
+                "employeeId": value_at(employee_index) or None,
+            })
+        return {"rows": preview_rows, "errors": errors, "count": len(preview_rows)}
 
     @app.post("/timetable/bulk-import", status_code=status.HTTP_201_CREATED)
     def bulk_import_timetable(
@@ -9047,8 +9133,8 @@ def create_app() -> FastAPI:
             "record": _attendance_payload(record),
         }
 
-    @app.get("/admin/attendance/export")
-    def export_attendance_csv(
+    @app.get("/admin/attendance/export.xlsx")
+    def export_attendance_xlsx(
         report_date: date | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
@@ -9057,10 +9143,6 @@ def create_app() -> FastAPI:
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
-        import csv
-        from io import StringIO
-        from fastapi.responses import Response
-
         today = _attendance_now().date()
         target_start = start_date or report_date or today
         target_end = end_date or report_date or today
@@ -9088,19 +9170,18 @@ def create_app() -> FastAPI:
 
         rows = query.order_by(models.AttendanceRecord.date.desc(), models.User.full_name).all()
 
-        output = StringIO()
-        writer = csv.writer(output)
-        writer.writerow([
+        headers = [
             "Date", "Faculty ID", "Faculty Name", "Department", "Status",
             "Punch In", "Punch Out", "Total Minutes", "Late Minutes",
             "Face Verified", "GPS Verified", "Manual Override", "Override Reason",
-        ])
+        ]
+        export_rows = []
 
         for rec, u in rows:
             p_in = rec.punch_in_time.strftime("%H:%M") if rec.punch_in_time else ""
             p_out = rec.punch_out_time.strftime("%H:%M") if rec.punch_out_time else ""
             dept_name = u.department.name if u.department else ""
-            writer.writerow([
+            export_rows.append([
                 rec.date.isoformat(),
                 u.employee_id,
                 u.full_name,
@@ -9116,10 +9197,9 @@ def create_app() -> FastAPI:
                 rec.override_reason or "",
             ])
 
-        return Response(
-            content=output.getvalue(),
-            media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename=attendance_{target_start}_{target_end}.csv"},
+        return _xlsx_download(
+            build_table_xlsx("Attendance", headers, export_rows),
+            f"attendance_{target_start}_{target_end}.xlsx",
         )
 
     # =========================================================================
@@ -10760,16 +10840,12 @@ def create_app() -> FastAPI:
             },
         }
 
-    @app.get("/admin/reports/attendance.csv")
-    def export_attendance_csv(
+    @app.get("/admin/reports/attendance.xlsx")
+    def export_attendance_xlsx(
         report_date: date,
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
     ):
-        import csv
-        import io
-        from fastapi.responses import StreamingResponse
-
         query = (
             db.query(models.AttendanceRecord, models.User)
             .join(models.User, models.User.id == models.AttendanceRecord.user_id)
@@ -10780,27 +10856,25 @@ def create_app() -> FastAPI:
         )
         if admin.role == models.UserRole.HOD:
             query = query.filter(models.User.department_id == admin.department_id)
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow(("Employee ID", "Name", "Date", "Status", "Punch in", "Punch out", "Net working minutes"))
-        for record, employee in query.order_by(models.User.full_name).all():
-            safe_name = "'" + employee.full_name if employee.full_name.startswith(("=", "+", "-", "@")) else employee.full_name
-            writer.writerow(
-                (
-                    employee.employee_id,
-                    safe_name,
-                    record.date.isoformat(),
-                    record.status.value,
-                    record.punch_in_time.isoformat() if record.punch_in_time else "",
-                    record.punch_out_time.isoformat() if record.punch_out_time else "",
-                    record.net_working_minutes or 0,
-                )
+        export_rows = [
+            (
+                employee.employee_id,
+                employee.full_name,
+                record.date.isoformat(),
+                record.status.value,
+                record.punch_in_time.isoformat() if record.punch_in_time else "",
+                record.punch_out_time.isoformat() if record.punch_out_time else "",
+                record.net_working_minutes or 0,
             )
-        output.seek(0)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="attendance-{report_date.isoformat()}.csv"'},
+            for record, employee in query.order_by(models.User.full_name).all()
+        ]
+        return _xlsx_download(
+            build_table_xlsx(
+                "Attendance",
+                ("Employee ID", "Name", "Date", "Status", "Punch in", "Punch out", "Net working minutes"),
+                export_rows,
+            ),
+            f"attendance-{report_date.isoformat()}.xlsx",
         )
 
     # =========================================================================
@@ -11866,8 +11940,8 @@ def create_app() -> FastAPI:
             "settled_at": settlement.settled_at.isoformat(),
         }
 
-    @app.get("/admin/reports/honorarium/export")
-    def export_honorarium_csv(
+    @app.get("/admin/reports/honorarium/export.xlsx")
+    def export_honorarium_xlsx(
         date_from: date | None = None,
         date_to: date | None = None,
         department_id: int | None = None,
@@ -11883,9 +11957,7 @@ def create_app() -> FastAPI:
             db=db,
         )
 
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow([
+        headers = [
             "Employee ID",
             "Faculty Name",
             "Department",
@@ -11900,13 +11972,13 @@ def create_app() -> FastAPI:
             "Settlement Status",
             "Transaction Reference",
             "Settled Date",
-        ])
+        ]
 
         p_start = report_data["period"]["date_from"]
         p_end = report_data["period"]["date_to"]
 
-        for item in report_data["items"]:
-            writer.writerow([
+        export_rows = [
+            [
                 item["employee_id"],
                 item["faculty_name"],
                 item["department_name"],
@@ -11921,12 +11993,12 @@ def create_app() -> FastAPI:
                 item["settlement_status"].upper(),
                 item["transaction_ref"] or "N/A",
                 item["settlement_date"] or "N/A",
-            ])
-
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="honorarium-{p_start}-to-{p_end}.csv"'},
+            ]
+            for item in report_data["items"]
+        ]
+        return _xlsx_download(
+            build_table_xlsx("Honorarium", headers, export_rows),
+            f"honorarium-{p_start}-to-{p_end}.xlsx",
         )
 
     # --- ATTENDANCE & PAYROLL AUDIT REPORT ENDPOINTS ---
@@ -12170,8 +12242,8 @@ def create_app() -> FastAPI:
         db.commit()
         return {"status": "success", "updated_count": updated_count, "action": new_status}
 
-    @app.get("/admin/reports/attendance-audit/export-csv")
-    def export_attendance_audit_csv(
+    @app.get("/admin/reports/attendance-audit/export.xlsx")
+    def export_attendance_audit_xlsx(
         date_from: date | None = None,
         date_to: date | None = None,
         department_id: int | None = None,
@@ -12192,9 +12264,7 @@ def create_app() -> FastAPI:
             db=db,
         )
 
-        output = io.StringIO()
-        writer = csv.writer(output)
-        writer.writerow([
+        headers = [
             "Date",
             "Day",
             "Faculty Name",
@@ -12214,10 +12284,10 @@ def create_app() -> FastAPI:
             "GPS Verified",
             "Session Status",
             "Approval Status",
-        ])
+        ]
 
-        for s in data["sessions"]:
-            writer.writerow([
+        export_rows = [
+            [
                 s["date"],
                 s["day_name"],
                 s["faculty_name"],
@@ -12237,14 +12307,15 @@ def create_app() -> FastAPI:
                 "Yes" if s["gps_verified"] else "No",
                 s["session_status"].upper(),
                 s["approval_status"].upper(),
-            ])
+            ]
+            for s in data["sessions"]
+        ]
 
         p_start = data["period"]["date_from"]
         p_end = data["period"]["date_to"]
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="attendance-audit-payroll-{p_start}-to-{p_end}.csv"'},
+        return _xlsx_download(
+            build_table_xlsx("Attendance Audit", headers, export_rows),
+            f"attendance-audit-payroll-{p_start}-to-{p_end}.xlsx",
         )
 
     # =========================================================================
@@ -14256,15 +14327,60 @@ def create_app() -> FastAPI:
             "message": f"Successfully imported {imported} faculty records. ({skipped} skipped)",
         }
 
-    @app.get("/admin/export/{dataset}")
-    def export_dataset_csv(
+    @app.get("/admin/import/faculty/template.xlsx")
+    def faculty_import_template(
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
+    ):
+        content = build_table_xlsx(
+            "Faculty Import",
+            ["Full Name", "Email", "Employee ID", "Phone", "Designation", "Department Code"],
+            [],
+        )
+        return _xlsx_download(content, "faculty_import_template.xlsx")
+
+    @app.post("/admin/import/faculty/preview")
+    async def preview_faculty_import(
+        request: Request,
+        admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
+    ):
+        content = await request.body()
+        if len(content) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Excel file must be 10 MB or smaller.")
+        try:
+            sheet_rows = read_xlsx_rows(content)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        if len(sheet_rows) < 2:
+            raise HTTPException(status_code=400, detail="The Excel sheet must include a header row and at least one faculty record.")
+
+        headers = [header.strip().lower().replace(" ", "_") for header in sheet_rows[0]]
+        required = {"full_name", "email"}
+        if not required.issubset(headers):
+            raise HTTPException(status_code=400, detail="Excel headers must include Full Name and Email.")
+
+        rows = []
+        for values in sheet_rows[1:]:
+            row = {header: values[index].strip() if index < len(values) else "" for index, header in enumerate(headers)}
+            if not any(row.values()):
+                continue
+            rows.append({
+                "full_name": row.get("full_name", ""),
+                "email": row.get("email", ""),
+                "employee_id": row.get("employee_id") or None,
+                "phone": row.get("phone") or None,
+                "designation": row.get("designation") or None,
+                "department_code": row.get("department_code") or None,
+            })
+        if not rows:
+            raise HTTPException(status_code=400, detail="The Excel sheet contains no faculty records.")
+        return {"rows": rows, "count": len(rows)}
+
+    @app.get("/admin/export/{dataset}.xlsx")
+    def export_dataset_xlsx(
         dataset: str,
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
     ):
-        output = io.StringIO()
-        writer = csv.writer(output)
-
         if dataset == "faculty":
             faculty_list = (
                 db.query(models.User)
@@ -14272,22 +14388,23 @@ def create_app() -> FastAPI:
                 .order_by(models.User.full_name)
                 .all()
             )
-            writer.writerow(["Employee ID", "Full Name", "Email", "Phone", "Role", "Department", "Designation", "Biometric Enrolled", "Account Status", "Created At"])
-            for f in faculty_list:
-                writer.writerow([
-                    f.employee_id,
-                    f.full_name,
-                    f.email,
-                    f.phone or "",
-                    f.role.value if hasattr(f.role, "value") else str(f.role),
-                    f.department.name if f.department else "General",
-                    f.designation or "",
-                    "YES" if f.face_enrolled else "NO",
-                    f.account_status or ("Active" if f.is_active else "Inactive"),
-                    f.created_at.strftime("%Y-%m-%d %H:%M") if f.created_at else "",
-                ])
-            filename = f"faculty_directory_{date.today().isoformat()}.csv"
-
+            headers = ["Employee ID", "Full Name", "Email", "Phone", "Role", "Department", "Designation", "Biometric Enrolled", "Account Status", "Created At"]
+            rows = [
+                [
+                    faculty.employee_id,
+                    faculty.full_name,
+                    faculty.email,
+                    faculty.phone or "",
+                    faculty.role.value if hasattr(faculty.role, "value") else str(faculty.role),
+                    faculty.department.name if faculty.department else "General",
+                    faculty.designation or "",
+                    "YES" if faculty.face_enrolled else "NO",
+                    faculty.account_status or ("Active" if faculty.is_active else "Inactive"),
+                    faculty.created_at.strftime("%Y-%m-%d %H:%M") if faculty.created_at else "",
+                ]
+                for faculty in faculty_list
+            ]
+            dataset_label = "faculty_directory"
         elif dataset == "attendance":
             records = (
                 db.query(models.AttendanceRecord)
@@ -14296,22 +14413,22 @@ def create_app() -> FastAPI:
                 .limit(2000)
                 .all()
             )
-            writer.writerow(["Record ID", "Faculty Name", "Date", "Status", "Punch In", "Punch Out", "Total Minutes", "Biometric Verified", "GPS Verified"])
-            for r in records:
-                user = r.user or db.query(models.User).filter(models.User.id == r.user_id).first()
-                writer.writerow([
-                    r.id,
+            headers = ["Record ID", "Faculty Name", "Date", "Status", "Punch In", "Punch Out", "Total Minutes", "Biometric Verified", "GPS Verified"]
+            rows = []
+            for record in records:
+                user = record.user or db.query(models.User).filter(models.User.id == record.user_id).first()
+                rows.append([
+                    record.id,
                     user.full_name if user else "Unknown",
-                    r.date.isoformat() if r.date else "",
-                    r.status.value if hasattr(r.status, "value") else str(r.status or "PRESENT"),
-                    r.punch_in_time.isoformat() if r.punch_in_time else "",
-                    r.punch_out_time.isoformat() if r.punch_out_time else "",
-                    r.total_working_minutes or 0,
-                    "PASS" if r.punch_in_face_verified else "NO",
-                    "PASS" if r.punch_in_gps_verified else "NO",
+                    record.date.isoformat() if record.date else "",
+                    record.status.value if hasattr(record.status, "value") else str(record.status or "PRESENT"),
+                    record.punch_in_time.isoformat() if record.punch_in_time else "",
+                    record.punch_out_time.isoformat() if record.punch_out_time else "",
+                    record.total_working_minutes or 0,
+                    "PASS" if record.punch_in_face_verified else "NO",
+                    "PASS" if record.punch_in_gps_verified else "NO",
                 ])
-            filename = f"master_attendance_{date.today().isoformat()}.csv"
-
+            dataset_label = "master_attendance"
         elif dataset == "audit_logs":
             logs = (
                 db.query(models.AuditLog)
@@ -14320,28 +14437,29 @@ def create_app() -> FastAPI:
                 .limit(1000)
                 .all()
             )
-            writer.writerow(["Log ID", "Timestamp", "Admin User", "Action", "Resource Type", "Resource ID", "IP Address"])
-            for l in logs:
-                u = db.query(models.User).filter(models.User.id == l.user_id).first() if l.user_id else None
-                writer.writerow([
-                    l.id,
-                    l.created_at.isoformat() if l.created_at else "",
-                    u.full_name if u else "System",
-                    l.action,
-                    l.resource_type or "",
-                    l.resource_id or "",
-                    l.ip_address or "127.0.0.1",
+            headers = ["Log ID", "Timestamp", "Admin User", "Action", "Resource Type", "Resource ID", "IP Address"]
+            rows = []
+            for log in logs:
+                user = db.query(models.User).filter(models.User.id == log.user_id).first() if log.user_id else None
+                rows.append([
+                    log.id,
+                    log.created_at.isoformat() if log.created_at else "",
+                    user.full_name if user else "System",
+                    log.action,
+                    log.resource_type or "",
+                    log.resource_id or "",
+                    log.ip_address or "",
                 ])
-            filename = f"audit_trail_{date.today().isoformat()}.csv"
-
+            dataset_label = "audit_trail"
         else:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown export dataset '{dataset}'. Valid choices: faculty, attendance, audit_logs.")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unknown export dataset '{dataset}'. Valid choices: faculty, attendance, audit_logs.",
+            )
 
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
+        content = build_table_xlsx(f"{dataset_label[:31]}", headers, rows)
+        filename = f"{dataset_label}_{date.today().isoformat()}.xlsx"
+        return _xlsx_download(content, filename)
 
     return app
 

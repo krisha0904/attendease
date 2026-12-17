@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import zipfile
 import zlib
+from xml.etree import ElementTree
 from xml.sax.saxutils import escape as xml_escape
 
 
@@ -30,6 +31,92 @@ def _xlsx_inline_cell(ref: str, value: str, style: int) -> str:
 
 def _xlsx_num_cell(ref: str, value: float, style: int) -> str:
     return f'<c r="{ref}" t="n" s="{style}"><v>{value:.1f}</v></c>'
+
+
+def build_table_xlsx(sheet_name: str, headers: list[str], rows: list[list[object]]) -> bytes:
+    """Build a formatted Excel workbook for tabular administrative exports."""
+    if not headers:
+        raise ValueError("An Excel export requires at least one column.")
+    if any(len(row) != len(headers) for row in rows):
+        raise ValueError("Every Excel export row must match its header count.")
+
+    cols_xml = "".join(
+        f'<col min="{index}" max="{index}" width="{min(max(len(header) + 2, 12), 36)}" customWidth="1"/>'
+        for index, header in enumerate(headers, start=1)
+    )
+    rows_xml = [
+        '<row r="1" ht="24" customHeight="1">'
+        + "".join(_xlsx_inline_cell(_cell_ref(1, index), header, 1) for index, header in enumerate(headers, start=1))
+        + "</row>"
+    ]
+
+    for row_index, row in enumerate(rows, start=2):
+        cells = []
+        for column_index, value in enumerate(row, start=1):
+            ref = _cell_ref(row_index, column_index)
+            if isinstance(value, bool):
+                cells.append(_xlsx_inline_cell(ref, "Yes" if value else "No", 4))
+            elif isinstance(value, (int, float)):
+                cells.append(f'<c r="{ref}" t="n" s="4"><v>{value}</v></c>')
+            else:
+                cells.append(_xlsx_inline_cell(ref, str(value) if value is not None else "", 4))
+        rows_xml.append(f'<row r="{row_index}">' + "".join(cells) + "</row>")
+
+    return _package_xlsx(sheet_name, cols_xml, rows_xml, [], freeze_row=1)
+
+
+def read_xlsx_rows(content: bytes, max_rows: int = 5000) -> list[list[str]]:
+    """Read the first worksheet from an Excel workbook without external dependencies."""
+    namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as workbook:
+            if "xl/worksheets/sheet1.xml" not in workbook.namelist():
+                raise ValueError("The Excel workbook does not contain a first worksheet.")
+
+            shared_strings: list[str] = []
+            if "xl/sharedStrings.xml" in workbook.namelist():
+                shared_root = ElementTree.fromstring(workbook.read("xl/sharedStrings.xml"))
+                for item in shared_root.findall(f"{namespace}si"):
+                    shared_strings.append("".join(
+                        text.text or "" for text in item.iter(f"{namespace}t")
+                    ))
+
+            sheet_root = ElementTree.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+            output: list[list[str]] = []
+            for row_element in sheet_root.findall(f".//{namespace}sheetData/{namespace}row"):
+                cells: dict[int, str] = {}
+                for cell in row_element.findall(f"{namespace}c"):
+                    reference = cell.attrib.get("r", "")
+                    column_letters = "".join(char for char in reference if char.isalpha())
+                    column_index = 0
+                    for char in column_letters.upper():
+                        column_index = column_index * 26 + ord(char) - ord("A") + 1
+                    if not column_index:
+                        continue
+
+                    cell_type = cell.attrib.get("t")
+                    if cell_type == "inlineStr":
+                        value = "".join(
+                            text.text or "" for text in cell.iter(f"{namespace}t")
+                        )
+                    else:
+                        value_element = cell.find(f"{namespace}v")
+                        value = value_element.text if value_element is not None else ""
+                        if cell_type == "s" and value:
+                            value = shared_strings[int(value)]
+                        elif cell_type == "b":
+                            value = "TRUE" if value == "1" else "FALSE"
+                    cells[column_index] = value or ""
+
+                if cells:
+                    row = [cells.get(index, "") for index in range(1, max(cells) + 1)]
+                    if any(value.strip() for value in row):
+                        output.append(row)
+                        if len(output) > max_rows + 1:
+                            raise ValueError(f"The Excel workbook cannot contain more than {max_rows} data rows.")
+            return output
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, IndexError) as error:
+        raise ValueError("The uploaded file is not a valid Excel workbook.") from error
 
 
 def _package_xlsx(sheet_name: str, cols_xml: str, rows_xml: list[str], merges: list[str], freeze_row: int = 5) -> bytes:

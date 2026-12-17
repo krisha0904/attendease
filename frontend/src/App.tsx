@@ -1901,14 +1901,14 @@ function ReportsPage({ user }: { user: User }) {
     reportDate || 'today',
   )
 
-  async function downloadCsv() {
+  async function downloadExcel() {
     setError('')
     try {
-      const { data } = await api.get('/admin/reports/attendance.csv', { params: { report_date: reportDate || localDate() }, responseType: 'blob' })
+      const { data } = await api.get('/admin/reports/attendance.xlsx', { params: { report_date: reportDate || localDate() }, responseType: 'blob' })
       const url = URL.createObjectURL(data as Blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `attendance-${reportDate}.csv`
+      link.download = `attendance-${reportDate}.xlsx`
       link.click()
       URL.revokeObjectURL(url)
     } catch (requestError) {
@@ -1918,9 +1918,9 @@ function ReportsPage({ user }: { user: User }) {
 
   return (
     <div className="page-content">
-      <PageHeading eyebrow="REPORTING" title={user.role === 'hod' ? 'Department report' : 'Attendance report'} description="Review daily attendance records and export a CSV for your authorized scope." />
+      <PageHeading eyebrow="REPORTING" title={user.role === 'hod' ? 'Department report' : 'Attendance report'} description="Review daily attendance records and export an Excel report for your authorized scope." />
       {(error || loadError) && <ErrorBanner message={error || loadError} />}
-      <section className="panel"><div className="report-controls"><label>Report date<input type="date" value={reportDate || localDate()} onChange={(event) => setReportDate(event.target.value)} /></label><button className="button button-secondary" onClick={() => void reload()} disabled={loading}>Refresh</button><button className="button button-primary" onClick={() => void downloadCsv()}><ArrowDownToLine size={16} />Download CSV</button></div>{loading ? <Loading /> : rows?.length ? <div className="table-scroll"><table><thead><tr><th>Employee</th><th>Status</th><th>Punch in</th><th>Punch out</th><th>Net working time</th><th>Late</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.employee.full_name}</strong><span className="table-subtext">{row.employee.employee_id}</span></td><td><StatusBadge status={row.status} /></td><td>{dateTime(row.punch_in_time)}</td><td>{dateTime(row.punch_out_time)}</td><td>{duration(row.net_working_minutes)}</td><td>{row.is_late ? `${row.late_by_minutes} min` : '—'}</td></tr>)}</tbody></table></div> : <EmptyState icon={CalendarDays} title="No attendance records for this date" detail="Try another date or check back after attendance begins." />}</section>
+      <section className="panel"><div className="report-controls"><label>Report date<input type="date" value={reportDate || localDate()} onChange={(event) => setReportDate(event.target.value)} /></label><button className="button button-secondary" onClick={() => void reload()} disabled={loading}>Refresh</button><button className="button button-primary" onClick={() => void downloadExcel()}><ArrowDownToLine size={16} />Download Excel</button></div>{loading ? <Loading /> : rows?.length ? <div className="table-scroll"><table><thead><tr><th>Employee</th><th>Status</th><th>Punch in</th><th>Punch out</th><th>Net working time</th><th>Late</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.employee.full_name}</strong><span className="table-subtext">{row.employee.employee_id}</span></td><td><StatusBadge status={row.status} /></td><td>{dateTime(row.punch_in_time)}</td><td>{dateTime(row.punch_out_time)}</td><td>{duration(row.net_working_minutes)}</td><td>{row.is_late ? `${row.late_by_minutes} min` : '—'}</td></tr>)}</tbody></table></div> : <EmptyState icon={CalendarDays} title="No attendance records for this date" detail="Try another date or check back after attendance begins." />}</section>
       <p className="muted small-copy">Reports include recorded attendance only. They do not generate or infer absent records.</p>
     </div>
   )

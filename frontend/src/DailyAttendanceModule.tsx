@@ -176,16 +176,16 @@ export function DailyAttendanceModule({
     setAppliedSearch(searchInput)
   }
 
-  const handleExportCsv = async () => {
+  const handleExportExcel = async () => {
     try {
-      const res = await api.get('/admin/attendance/export', {
+      const res = await api.get('/admin/attendance/export.xlsx', {
         params: { report_date: endDate },
         responseType: 'blob',
       })
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+      const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `attendance_${startDate}_to_${endDate}.csv`)
+      link.setAttribute('download', `attendance_${startDate}_to_${endDate}.xlsx`)
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -258,8 +258,8 @@ export function DailyAttendanceModule({
                 <button
                   type="button"
                   className="button button-secondary button-sm"
-                  onClick={handleExportCsv}
-                  title="Export CSV"
+                  onClick={handleExportExcel}
+                  title="Export Excel"
                 >
                   <Download size={14} /> Export
                 </button>

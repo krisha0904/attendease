@@ -422,12 +422,12 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
   }
 
   // ==========================================
-  // EXPORTS (CSV & PDF VOUCHER)
+  // EXPORTS (EXCEL & PDF VOUCHER)
   // ==========================================
-  const triggerCsvDownload = async (endpoint: string, params: Record<string, string>, filename: string) => {
+  const triggerExcelDownload = async (endpoint: string, params: Record<string, string>, filename: string) => {
     try {
       const res = await api.get(endpoint, { params, responseType: 'blob' })
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+      const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
       link.setAttribute('download', filename)
@@ -436,11 +436,11 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
       link.remove()
       window.URL.revokeObjectURL(url)
     } catch (err) {
-      setFeedback({ type: 'error', message: `CSV export failed: ${errorMessage(err)}` })
+      setFeedback({ type: 'error', message: `Excel export failed: ${errorMessage(err)}` })
     }
   }
 
-  const handleDownloadAuditCsv = () => {
+  const handleDownloadAuditExcel = () => {
     const params: Record<string, string> = {
       date_from: dateFrom,
       date_to: dateTo,
@@ -450,23 +450,23 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
     if (auditApprovalFilter !== 'all') params.approval_status = auditApprovalFilter
     if (auditSearch.trim()) params.search = auditSearch.trim()
 
-    void triggerCsvDownload(
-      '/admin/reports/attendance-audit/export-csv',
+    void triggerExcelDownload(
+      '/admin/reports/attendance-audit/export.xlsx',
       params,
-      `attendance_audit_${dateFrom}_to_${dateTo}.csv`
+      `attendance_audit_${dateFrom}_to_${dateTo}.xlsx`
     )
   }
 
-  const handleDownloadHonorariumCsv = () => {
+  const handleDownloadHonorariumExcel = () => {
     const params: Record<string, string> = {
       date_from: dateFrom,
       date_to: dateTo,
     }
     if (honorariumDeptFilter !== 'all') params.department_id = String(honorariumDeptFilter)
-    void triggerCsvDownload(
-      '/admin/reports/honorarium/export',
+    void triggerExcelDownload(
+      '/admin/reports/honorarium/export.xlsx',
       params,
-      `honorarium_summary_${dateFrom}_to_${dateTo}.csv`
+      `honorarium_summary_${dateFrom}_to_${dateTo}.xlsx`
     )
   }
 
@@ -572,12 +572,12 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
           <button
             type="button"
             className="button button-secondary"
-            onClick={activeTab === 'audit' ? handleDownloadAuditCsv : handleDownloadHonorariumCsv}
-            title="Download CSV for Accounts / Payroll import"
+            onClick={activeTab === 'audit' ? handleDownloadAuditExcel : handleDownloadHonorariumExcel}
+            title="Download Excel workbook for Accounts / Payroll"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px', fontWeight: 700 }}
           >
             <FileSpreadsheet size={15} style={{ color: '#16a34a' }} />
-            <span>Download CSV (Accounts)</span>
+            <span>Download Excel (Accounts)</span>
           </button>
 
           <button

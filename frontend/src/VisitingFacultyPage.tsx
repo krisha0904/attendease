@@ -391,11 +391,11 @@ export function VisitingFacultyPage({
             className="button button-secondary"
             onClick={async () => {
               try {
-                const res = await api.get('/admin/export/faculty', { responseType: 'blob' })
-                const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+                const res = await api.get('/admin/export/faculty.xlsx', { responseType: 'blob' })
+                const url = window.URL.createObjectURL(new Blob([res.data]))
                 const link = document.createElement('a')
                 link.href = url
-                link.setAttribute('download', `visiting_faculty_${new Date().toISOString().split('T')[0]}.csv`)
+                link.setAttribute('download', `visiting_faculty_${new Date().toISOString().split('T')[0]}.xlsx`)
                 document.body.appendChild(link)
                 link.click()
                 link.remove()
@@ -405,7 +405,7 @@ export function VisitingFacultyPage({
               }
             }}
           >
-            <Download size={15} /> Export CSV
+            <Download size={15} /> Export Excel
           </button>
         </div>
       </div>

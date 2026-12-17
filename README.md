@@ -15,7 +15,7 @@ AttendEase is a college attendance web app for visiting faculty and staff. It us
 - Department-specific GPS geofences for attendance punch verification.
 - Visiting faculty and staff accounts, departments, and working shifts.
 - A searchable college faculty directory with email and phone links.
-- Notifications and daily attendance CSV reports.
+- Notifications and downloadable Excel/PDF attendance reports.
 - Role-based screens for faculty/staff, HODs, and the college administrator.
 
 Workday attendance and per-lecture attendance are recorded separately. Dashboard hours compare elapsed scheduled lecture time against lecture punch records; future class time is not counted as missed. Lecture punch-in opens 10 minutes before its scheduled start and closes 10 minutes after the start (configurable in Institution Settings); punch-out closes 15 minutes after the scheduled end. Approved additional lectures can also be punched. GPS punch verification checks the configured geofence for the faculty member's assigned department, not the college's campus boundary. Email delivery requires SMTP configuration. Face liveness runs locally with the bundled MiniFASNet ONNX models; the model has not been independently validated for this application's cameras or deployment and this college project is not production-hardened.

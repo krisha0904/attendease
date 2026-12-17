@@ -23,69 +23,47 @@ interface ImportRow {
 }
 
 export function ImportExportPage() {
-  const [csvText, setCsvText] = useState('')
   const [parsedRows, setParsedRows] = useState<ImportRow[]>([])
+  const [selectedFile, setSelectedFile] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const [importResult, setImportResult] = useState<any | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const sampleTemplate = `full_name,email,employee_id,department_code,phone,designation`
-
-  const parseCsvContent = (content: string) => {
-    setError(null)
-    setImportResult(null)
-    const lines = content.trim().split('\n')
-    if (lines.length < 2) {
-      setError('CSV content must contain at least a header row and one data row.')
-      setParsedRows([])
-      return
-    }
-
-    const headers = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/^["']|["']$/g, ''))
-    const nameIdx = headers.indexOf('full_name')
-    const emailIdx = headers.indexOf('email')
-    const empIdx = headers.indexOf('employee_id')
-    const deptIdx = headers.indexOf('department_code')
-    const phoneIdx = headers.indexOf('phone')
-    const desigIdx = headers.indexOf('designation')
-
-    if (nameIdx === -1 || emailIdx === -1) {
-      setError("CSV must include 'full_name' and 'email' header columns.")
-      setParsedRows([])
-      return
-    }
-
-    const rows: ImportRow[] = []
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i].trim()
-      if (!line) continue
-      const cols = line.split(',').map((c) => c.trim().replace(/^["']|["']$/g, ''))
-      if (cols.length > nameIdx && cols.length > emailIdx) {
-        rows.push({
-          full_name: cols[nameIdx] || '',
-          email: cols[emailIdx] || '',
-          employee_id: empIdx !== -1 ? cols[empIdx] : undefined,
-          department_code: deptIdx !== -1 ? cols[deptIdx] : undefined,
-          phone: phoneIdx !== -1 ? cols[phoneIdx] : undefined,
-          designation: desigIdx !== -1 ? cols[desigIdx] : undefined,
-        })
-      }
-    }
-
-    setParsedRows(rows)
-  }
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const text = event.target?.result as string
-      setCsvText(text)
-      parseCsvContent(text)
+    setError(null)
+    setImportResult(null)
+    setParsedRows([])
+    setSelectedFile(file.name)
+    try {
+      const response = await api.post<{ rows: ImportRow[] }>('/admin/import/faculty/preview', file, {
+        headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      })
+      setParsedRows(response.data.rows)
+      if (!response.data.rows.length) setError('The Excel workbook contains no faculty records.')
+    } catch (err) {
+      setSelectedFile(null)
+      setError(errorMessage(err))
     }
-    reader.readAsText(file)
+    e.target.value = ''
+  }
+
+  const handleDownloadTemplate = async () => {
+    try {
+      const response = await api.get('/admin/import/faculty/template.xlsx', { responseType: 'blob' })
+      const url = window.URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'faculty_import_template.xlsx'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setError('Template download failed: ' + errorMessage(err))
+    }
   }
 
   const handleImportSubmit = async () => {
@@ -98,7 +76,7 @@ export function ImportExportPage() {
       const res = await api.post('/admin/import/faculty', { rows: parsedRows })
       setImportResult(res.data)
       setParsedRows([])
-      setCsvText('')
+      setSelectedFile(null)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -109,15 +87,16 @@ export function ImportExportPage() {
   const handleDownloadExport = async (dataset: string, defaultName: string) => {
     try {
       const endpoint =
-        dataset === 'honorarium' ? '/admin/reports/honorarium/export' : `/admin/export/${dataset}`
+        dataset === 'honorarium' ? '/admin/reports/honorarium/export.xlsx' : `/admin/export/${dataset}.xlsx`
       const res = await api.get(endpoint, { responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `${defaultName}_${new Date().toISOString().split('T')[0]}.csv`)
+      link.setAttribute('download', `${defaultName}_${new Date().toISOString().split('T')[0]}.xlsx`)
       document.body.appendChild(link)
       link.click()
       link.remove()
+      window.URL.revokeObjectURL(url)
     } catch (err) {
       setError('Export failed: ' + errorMessage(err))
     }
@@ -130,7 +109,7 @@ export function ImportExportPage() {
       description="Preview and import faculty records, or export institutional data for reporting and audits."
       stats={[
         { label: 'Import Validation', value: 'Strict Check', note: 'Duplicate Email & ID Guard', icon: FileSpreadsheet },
-        { label: 'Export Channels', value: '4 Formats', note: 'Authenticated CSV Master', icon: Download },
+        { label: 'Export Formats', value: 'Excel & PDF', note: 'Authenticated reports', icon: Download },
         { label: 'Batch Capacity', value: '500 Records', note: 'Transactional Atomic Load', icon: Users },
       ]}
     >
@@ -165,51 +144,37 @@ export function ImportExportPage() {
         <div className="panel">
           <div className="panel-heading">
             <div>
-              <h3>Import Visiting Faculty (CSV)</h3>
-              <p className="muted">Upload CSV with validation, duplicate protection, and automated role assignment.</p>
+              <h3>Import Visiting Faculty (Excel)</h3>
+              <p className="muted">Upload an Excel workbook with validation, duplicate protection, and automated role assignment.</p>
             </div>
           </div>
 
           <div className="space-y-4">
             <div className="import-box">
               <FileSpreadsheet size={36} className="text-muted mb-2" />
-              <p>Drag and drop your faculty CSV file here, or click to browse</p>
+              <p>Select an Excel workbook containing faculty records</p>
               <input
                 type="file"
-                accept=".csv,text/csv"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 onChange={handleFileUpload}
                 className="hidden"
-                id="faculty-csv-upload"
+                id="faculty-excel-upload"
               />
-              <label htmlFor="faculty-csv-upload" className="button button-primary cursor-pointer mt-2 inline-flex items-center gap-2">
-                <Upload size={14} /> Select CSV File
+              <label htmlFor="faculty-excel-upload" className="button button-primary cursor-pointer mt-2 inline-flex items-center gap-2">
+                <Upload size={14} /> Select Excel File
               </label>
             </div>
 
             <div className="flex items-center justify-between pt-2">
-              <span className="text-xs text-muted">Or paste raw CSV text directly:</span>
+              <span className="text-xs text-muted">{selectedFile ? `Selected: ${selectedFile}` : 'Use the provided Excel template for the required columns.'}</span>
               <button
                 type="button"
-                className="button button-link text-xs"
-                onClick={() => {
-                  setCsvText(sampleTemplate)
-                  parseCsvContent(sampleTemplate)
-                }}
+                className="button button-secondary text-xs"
+                onClick={() => void handleDownloadTemplate()}
               >
-                Load Sample Template
+                <Download size={13} /> Download Excel Template
               </button>
             </div>
-
-            <textarea
-              rows={4}
-              value={csvText}
-              onChange={(e) => {
-                setCsvText(e.target.value)
-                parseCsvContent(e.target.value)
-              }}
-              placeholder="Paste comma-separated values with headers here..."
-              className="font-mono text-xs w-full"
-            />
 
             {parsedRows.length > 0 && (
               <div className="mt-4 pt-4 border-t border-gray-100">
@@ -264,7 +229,7 @@ export function ImportExportPage() {
           <div className="panel-heading">
             <div>
               <h3>Export Institutional Master Records</h3>
-              <p className="muted">Authenticated CSV statements for institutional audits and accreditation reports.</p>
+              <p className="muted">Download institutional data for reporting and audits in Excel format.</p>
             </div>
           </div>
 
@@ -283,7 +248,7 @@ export function ImportExportPage() {
                 className="button button-secondary button-sm"
                 onClick={() => handleDownloadExport('faculty', 'faculty_directory')}
               >
-                <Download size={13} /> Export CSV
+                <Download size={13} /> Export Excel
               </button>
             </div>
 
@@ -301,7 +266,7 @@ export function ImportExportPage() {
                 className="button button-secondary button-sm"
                 onClick={() => handleDownloadExport('attendance', 'master_attendance')}
               >
-                <Download size={13} /> Export CSV
+                <Download size={13} /> Export Excel
               </button>
             </div>
 
@@ -319,7 +284,7 @@ export function ImportExportPage() {
                 className="button button-secondary button-sm"
                 onClick={() => handleDownloadExport('honorarium', 'honorarium_statement')}
               >
-                <Download size={13} /> Export CSV
+                <Download size={13} /> Export Excel
               </button>
             </div>
 
@@ -337,7 +302,7 @@ export function ImportExportPage() {
                 className="button button-secondary button-sm"
                 onClick={() => handleDownloadExport('audit_logs', 'system_audit_trail')}
               >
-                <Download size={13} /> Export CSV
+                <Download size={13} /> Export Excel
               </button>
             </div>
           </div>

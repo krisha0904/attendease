@@ -283,24 +283,24 @@ export function AttendanceManagementPage() {
     }
   }
 
-  // Export CSV
-  const handleExportCSV = async () => {
+  // Export Excel
+  const handleExportExcel = async () => {
     try {
       const params: Record<string, string> = {}
       if (selectedDate) params.report_date = selectedDate
       if (deptFilter !== 'all') params.department_id = deptFilter
       if (statusFilter !== 'all') params.status_filter = statusFilter
-      const res = await api.get('/admin/attendance/export', { params, responseType: 'blob' })
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }))
+      const res = await api.get('/admin/attendance/export.xlsx', { params, responseType: 'blob' })
+      const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `attendance_${selectedDate || 'report'}.csv`)
+      link.setAttribute('download', `attendance_${selectedDate || 'report'}.xlsx`)
       document.body.appendChild(link)
       link.click()
       link.remove()
       window.URL.revokeObjectURL(url)
     } catch (err) {
-      setFeedback({ type: 'error', message: `CSV export failed: ${errorMessage(err)}` })
+      setFeedback({ type: 'error', message: `Excel export failed: ${errorMessage(err)}` })
     }
   }
 
@@ -364,10 +364,10 @@ export function AttendanceManagementPage() {
           <button
             type="button"
             className="button button-secondary"
-            onClick={handleExportCSV}
-            title="Export filtered records to CSV"
+            onClick={handleExportExcel}
+            title="Export filtered records to Excel"
           >
-            <Download size={14} /> Export CSV
+            <Download size={14} /> Export Excel
           </button>
 
           <button

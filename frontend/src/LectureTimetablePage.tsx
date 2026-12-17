@@ -20,89 +20,6 @@ type ScheduleGridRow = {
   room: string
 }
 
-function downloadScheduleCsvTemplate() {
-  const headers = 'Date,Subject,Course,Start Time,End Time,Room,Faculty Employee ID'
-  const csvContent = `${headers}\n`
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.setAttribute('href', url)
-  link.setAttribute('download', 'attendease_admin_semester_schedule_template.csv')
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-}
-
-function parseScheduleCsv(text: string): { rows: ScheduleGridRow[]; errors: string[] } {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  if (lines.length < 2) {
-    return { rows: [], errors: ['CSV file is empty or has no data rows.'] }
-  }
-
-  const headerParts = lines[0].split(',').map((h) => h.replace(/^["']|["']$/g, '').trim().toLowerCase())
-  const getColIdx = (keywords: string[]) => headerParts.findIndex((h) => keywords.some((k) => h.includes(k)))
-
-  const dateIdx = getColIdx(['date', 'day'])
-  const subjectIdx = getColIdx(['subject', 'topic', 'title', 'paper'])
-  const courseIdx = getColIdx(['course', 'class', 'sem', 'batch', 'prog'])
-  const startIdx = getColIdx(['start', 'from'])
-  const endIdx = getColIdx(['end', 'to'])
-  const roomIdx = getColIdx(['room', 'lab', 'hall', 'class'])
-  const empIdx = getColIdx(['faculty', 'employee', 'emp', 'teacher', 'eid'])
-
-  if (subjectIdx === -1) {
-    return { rows: [], errors: ['Could not find a "Subject" column in the CSV.'] }
-  }
-
-  const rows: ScheduleGridRow[] = []
-  const errors: string[] = []
-
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i]
-    if (!line) continue
-    const parts = line.split(',').map((s) => s.replace(/^["']|["']$/g, '').trim())
-
-    let rawDate = dateIdx !== -1 ? parts[dateIdx] || '' : ''
-    if (/^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(rawDate)) {
-      const p = rawDate.split(/[-/]/)
-      rawDate = `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`
-    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
-      errors.push(`Row ${i + 1}: Invalid date "${rawDate}". Use YYYY-MM-DD format (e.g. 2026-12-01).`)
-      continue
-    }
-
-    const subject = subjectIdx !== -1 ? parts[subjectIdx] || '' : ''
-    if (!subject) {
-      errors.push(`Row ${i + 1}: Subject is missing.`)
-      continue
-    }
-
-    const course = courseIdx !== -1 ? parts[courseIdx] || '' : ''
-    let startTime = startIdx !== -1 ? parts[startIdx] || '' : '09:00'
-    let endTime = endIdx !== -1 ? parts[endIdx] || '' : '10:00'
-
-    if (/^\d:\d{2}$/.test(startTime)) startTime = `0${startTime}`
-    if (/^\d:\d{2}$/.test(endTime)) endTime = `0${endTime}`
-
-    const room = roomIdx !== -1 ? parts[roomIdx] || '' : ''
-    const employeeId = empIdx !== -1 ? parts[empIdx] || undefined : undefined
-
-    rows.push({
-      id: `row-${i}-${Date.now()}`,
-      date: rawDate,
-      subject,
-      course,
-      startTime,
-      endTime,
-      room,
-      employeeId,
-    })
-  }
-
-  return { rows, errors }
-}
-
 interface LectureItem {
   id: number
   user_id: number
@@ -235,6 +152,7 @@ export function LectureTimetablePage() {
   const [courseFilter, setCourseFilter] = useState('all')
   const [dayFilter, setDayFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [facultyFilter, setFacultyFilter] = useState('all')
 
   // Modals
   const [showAddEditModal, setShowAddEditModal] = useState(false)
@@ -272,10 +190,10 @@ export function LectureTimetablePage() {
 
   // Semester Schedule Planner Modal State (Admin)
   const [showBulkModal, setShowBulkModal] = useState(false)
-  const [bulkMode, setBulkMode] = useState<'csv' | 'grid'>('csv')
-  const [csvFile, setCsvFile] = useState<File | null>(null)
-  const [csvParsedRows, setCsvParsedRows] = useState<ScheduleGridRow[]>([])
-  const [csvErrors, setCsvErrors] = useState<string[]>([])
+  const [bulkMode, setBulkMode] = useState<'excel' | 'grid'>('excel')
+  const [excelFile, setExcelFile] = useState<File | null>(null)
+  const [excelParsedRows, setExcelParsedRows] = useState<ScheduleGridRow[]>([])
+  const [excelErrors, setExcelErrors] = useState<string[]>([])
   const [bulkDefaultFacultyId, setBulkDefaultFacultyId] = useState<number | ''>('')
   const [gridRows, setGridRows] = useState<ScheduleGridRow[]>([])
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -287,6 +205,7 @@ export function LectureTimetablePage() {
       const params = new URLSearchParams()
       if (deptFilter !== 'all') params.append('department_id', deptFilter)
       if (courseFilter !== 'all') params.append('course_id', courseFilter)
+      if (facultyFilter !== 'all') params.append('faculty_id', facultyFilter)
       if (dayFilter !== 'all') params.append('day_of_week', dayFilter)
       if (statusFilter !== 'all') params.append('status_filter', statusFilter)
       if (search.trim()) params.append('search', search.trim())
@@ -294,15 +213,39 @@ export function LectureTimetablePage() {
       const res = await fetchJson<{ items: LectureItem[]; summary: SummaryKPIs }>(
         `/admin/timetable?${params.toString()}`
       )
-      setLectures(res.items || [])
-      setSummary(res.summary || {
-        total_lectures: 0,
-        today_lectures: 0,
-        assigned_faculty_count: 0,
-        classrooms_allocated: 0,
-        substitute_count: 0,
-        cancelled_count: 0,
-      })
+      const nextLectures = res.items || []
+      setLectures(nextLectures)
+      if (facultyFilter === 'all') {
+        setSummary(res.summary || {
+          total_lectures: 0,
+          today_lectures: 0,
+          assigned_faculty_count: 0,
+          classrooms_allocated: 0,
+          substitute_count: 0,
+          cancelled_count: 0,
+        })
+      } else {
+        const now = new Date()
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+        const todayWeekday = (now.getDay() + 6) % 7
+        const rooms = new Set(
+          nextLectures
+            .map((lecture) => lecture.classroom_id ? `classroom-${lecture.classroom_id}` : lecture.room?.trim())
+            .filter((room): room is string => Boolean(room)),
+        )
+        setSummary({
+          total_lectures: nextLectures.length,
+          today_lectures: nextLectures.filter((lecture) =>
+            lecture.day_of_week === todayWeekday &&
+            (!lecture.lecture_date || lecture.lecture_date === today) &&
+            lecture.status !== 'cancelled',
+          ).length,
+          assigned_faculty_count: nextLectures.some((lecture) => lecture.user_id) ? 1 : 0,
+          classrooms_allocated: rooms.size,
+          substitute_count: nextLectures.filter((lecture) => lecture.substitute_faculty_id !== null).length,
+          cancelled_count: nextLectures.filter((lecture) => lecture.status === 'cancelled').length,
+        })
+      }
     } catch (err) {
       setFeedback({ type: 'error', message: errorMessage(err) })
     } finally {
@@ -338,7 +281,7 @@ export function LectureTimetablePage() {
 
   useEffect(() => {
     void loadTimetable()
-  }, [deptFilter, courseFilter, dayFilter, statusFilter, search])
+  }, [deptFilter, courseFilter, dayFilter, statusFilter, facultyFilter, search])
 
   // Real-time pre-flight conflict check in Add/Edit modal
   useEffect(() => {
@@ -552,21 +495,45 @@ export function LectureTimetablePage() {
   }
 
   // --- Semester Schedule Planner (Bulk Import) Handlers ---
-  function handleCsvFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleExcelFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    setCsvFile(file)
-    setCsvErrors([])
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const content = event.target?.result as string
-      if (content) {
-        const { rows, errors } = parseScheduleCsv(content)
-        setCsvParsedRows(rows)
-        setCsvErrors(errors)
+    setExcelFile(file)
+    setExcelErrors([])
+    setExcelParsedRows([])
+    try {
+      const response = await api.post<{
+        rows: Omit<ScheduleGridRow, 'userId'>[]
+        errors: string[]
+      }>('/timetable/bulk-import/preview', file, {
+        headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+      })
+      setExcelParsedRows(response.data.rows.map((row) => ({ ...row, userId: '' })))
+      setExcelErrors(response.data.errors)
+      if (!response.data.rows.length && !response.data.errors.length) {
+        setExcelErrors(['The Excel workbook contains no schedule records.'])
       }
+    } catch (err) {
+      setExcelFile(null)
+      setExcelErrors([errorMessage(err)])
     }
-    reader.readAsText(file)
+    e.target.value = ''
+  }
+
+  async function downloadScheduleExcelTemplate() {
+    try {
+      const response = await api.get('/timetable/bulk-import/template.xlsx', { responseType: 'blob' })
+      const url = window.URL.createObjectURL(response.data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'attendease_schedule_template.xlsx'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setFeedback({ type: 'error', message: errorMessage(err) })
+    }
   }
 
   function handleAddGridRow() {
@@ -655,8 +622,9 @@ export function LectureTimetablePage() {
         message: res.data.message || `Successfully scheduled ${res.data.imported_count} lectures into the system!`,
       })
       setShowBulkModal(false)
-      setCsvFile(null)
-      setCsvParsedRows([])
+      setExcelFile(null)
+      setExcelParsedRows([])
+      setExcelErrors([])
       loadTimetable()
     } catch (err) {
       setFeedback({ type: 'error', message: errorMessage(err) })
@@ -829,6 +797,23 @@ export function LectureTimetablePage() {
       {/* Filters Bar */}
       <div className="panel mb-4">
         <div className="admin-filters-flex">
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 220 }}>
+            <span className="admin-filter-label">Faculty schedule</span>
+            <select
+              className="admin-select"
+              aria-label="Show timetable for faculty member"
+              value={facultyFilter}
+              onChange={(event) => setFacultyFilter(event.target.value)}
+            >
+              <option value="all">All faculty</option>
+              {facultyMembers.map((faculty) => (
+                <option key={faculty.id} value={String(faculty.id)}>
+                  {faculty.full_name} ({faculty.employee_id})
+                </option>
+              ))}
+            </select>
+          </label>
+
           <div className="admin-search-box">
             <Search size={15} />
             <input
@@ -1634,12 +1619,12 @@ export function LectureTimetablePage() {
               <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid #e2e8f0', paddingBottom: 12, marginBottom: 16 }}>
                 <button
                   type="button"
-                  className={`button ${bulkMode === 'csv' ? 'button-primary' : 'button-secondary'}`}
-                  onClick={() => setBulkMode('csv')}
+                  className={`button ${bulkMode === 'excel' ? 'button-primary' : 'button-secondary'}`}
+                  onClick={() => setBulkMode('excel')}
                   style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}
                 >
                   <UploadCloud size={15} />
-                  <span>Option 1: 📄 1-Click Excel / CSV Upload</span>
+                  <span>Option 1: Excel Workbook Upload</span>
                 </button>
                 <button
                   type="button"
@@ -1652,13 +1637,13 @@ export function LectureTimetablePage() {
                 </button>
               </div>
 
-              {/* TAB 1: CSV FILE UPLOAD */}
-              {bulkMode === 'csv' && (
+              {/* TAB 1: EXCEL WORKBOOK UPLOAD */}
+              {bulkMode === 'excel' && (
                 <div>
                   {/* Download Template Box */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 10, padding: '12px 16px', gap: 12, marginBottom: 16 }}>
                     <div>
-                      <strong style={{ fontSize: 13, color: '#0369a1' }}>Need the Admin CSV template?</strong>
+                      <strong style={{ fontSize: 13, color: '#0369a1' }}>Need the schedule Excel template?</strong>
                       <p style={{ margin: '2px 0 0', fontSize: 12, color: '#0c4a6e' }}>
                         Columns: Date, Subject, Course, Start Time, End Time, Room, Faculty Employee ID
                       </p>
@@ -1666,15 +1651,15 @@ export function LectureTimetablePage() {
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={downloadScheduleCsvTemplate}
+                      onClick={() => void downloadScheduleExcelTemplate()}
                       style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '6px 12px', background: '#fff', borderColor: '#0284c7', color: '#0369a1', fontWeight: 600 }}
                     >
                       <Download size={14} />
-                      <span>Download Sample CSV Template</span>
+                      <span>Download Excel Template</span>
                     </button>
                   </div>
 
-                  {/* Fallback Faculty Dropdown if CSV has no Employee ID column */}
+                  {/* Fallback faculty selection when a row has no Employee ID */}
                   <div className="admin-form-group mb-4">
                     <label className="admin-form-label">
                       Default Visiting Faculty Member (Used if row has no Employee ID):
@@ -1704,54 +1689,54 @@ export function LectureTimetablePage() {
                       cursor: 'pointer',
                       marginBottom: 16,
                     }}
-                    onClick={() => document.getElementById('admin-semester-csv')?.click()}
+                    onClick={() => document.getElementById('admin-semester-excel')?.click()}
                   >
                     <input
-                      id="admin-semester-csv"
+                      id="admin-semester-excel"
                       type="file"
-                      accept=".csv,text/csv,text/plain"
+                      accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                       style={{ display: 'none' }}
-                      onChange={handleCsvFileSelect}
+                      onChange={(event) => void handleExcelFileSelect(event)}
                     />
                     <UploadCloud size={34} style={{ color: '#0284c7', marginBottom: 6 }} />
                     <h4 style={{ margin: '0 0 4px', fontSize: 14, color: '#1e293b' }}>
-                      {csvFile ? `Selected: ${csvFile.name}` : 'Click to Browse or Drop your Semester CSV File'}
+                      {excelFile ? `Selected: ${excelFile.name}` : 'Click to Browse or Drop your Excel Workbook'}
                     </h4>
                     <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
                       Supports multi-faculty imports via "Faculty Employee ID" column or single faculty import
                     </p>
                   </div>
 
-                  {/* CSV Errors */}
-                  {csvErrors.length > 0 && (
+                  {/* Excel import validation errors */}
+                  {excelErrors.length > 0 && (
                     <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 14 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#b91c1c', fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>
                         <AlertTriangle size={15} />
-                        <span>Warnings in CSV file:</span>
+                        <span>Warnings in Excel workbook:</span>
                       </div>
                       <ul style={{ margin: '0 0 0 18px', padding: 0, fontSize: 12, color: '#991b1b' }}>
-                        {csvErrors.slice(0, 5).map((err, idx) => (
+                        {excelErrors.slice(0, 5).map((err, idx) => (
                           <li key={idx}>{err}</li>
                         ))}
-                        {csvErrors.length > 5 && <li>...and {csvErrors.length - 5} more</li>}
+                        {excelErrors.length > 5 && <li>...and {excelErrors.length - 5} more</li>}
                       </ul>
                     </div>
                   )}
 
                   {/* Preview Table */}
-                  {csvParsedRows.length > 0 && (
+                  {excelParsedRows.length > 0 && (
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                         <span style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
-                          📋 Parsed Schedule Preview ({csvParsedRows.length} lectures across {new Set(csvParsedRows.map((r) => r.date)).size} dates)
+                          📋 Parsed Schedule Preview ({excelParsedRows.length} lectures across {new Set(excelParsedRows.map((r) => r.date)).size} dates)
                         </span>
                         <button
                           type="button"
                           className="button-link"
                           onClick={() => {
-                            setCsvFile(null)
-                            setCsvParsedRows([])
-                            setCsvErrors([])
+                            setExcelFile(null)
+                            setExcelParsedRows([])
+                            setExcelErrors([])
                           }}
                           style={{ fontSize: 12, color: '#ef4444' }}
                         >
@@ -1773,7 +1758,7 @@ export function LectureTimetablePage() {
                             </tr>
                           </thead>
                           <tbody>
-                            {csvParsedRows.map((row, idx) => (
+                            {excelParsedRows.map((row, idx) => (
                               <tr key={row.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                                 <td style={{ padding: '6px 10px', color: '#94a3b8' }}>{idx + 1}</td>
                                 <td style={{ padding: '6px 10px', fontWeight: 600, color: '#1e3a8a' }}>{row.date}</td>
@@ -1800,12 +1785,12 @@ export function LectureTimetablePage() {
                         <button
                           type="button"
                           className="button button-primary"
-                          onClick={() => void handleBulkSubmit(csvParsedRows)}
+                          onClick={() => void handleBulkSubmit(excelParsedRows)}
                           disabled={bulkBusy}
                           style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}
                         >
                           <CheckCircle2 size={15} />
-                          <span>{bulkBusy ? 'Importing…' : `Import All ${csvParsedRows.length} Lectures into Schedule`}</span>
+                          <span>{bulkBusy ? 'Importing…' : `Import All ${excelParsedRows.length} Lectures into Schedule`}</span>
                         </button>
                       </div>
                     </div>

@@ -66,16 +66,17 @@ export function AuditLogsPage() {
     loadLogs()
   }, [actionFilter])
 
-  const handleExportCSV = async () => {
+  const handleExportExcel = async () => {
     try {
-      const res = await api.get('/admin/export/audit_logs', { responseType: 'blob' })
+      const res = await api.get('/admin/export/audit_logs.xlsx', { responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `audit_trail_${new Date().toISOString().split('T')[0]}.csv`)
+      link.setAttribute('download', `audit_trail_${new Date().toISOString().split('T')[0]}.xlsx`)
       document.body.appendChild(link)
       link.click()
       link.remove()
+      window.URL.revokeObjectURL(url)
     } catch (err) {
       setError('Export failed: ' + errorMessage(err))
     }
@@ -96,8 +97,8 @@ export function AuditLogsPage() {
           <button className="button button-secondary" onClick={loadLogs} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
-          <button className="button button-primary" onClick={handleExportCSV}>
-            <Download size={15} /> Export Audit Trail (CSV)
+          <button className="button button-primary" onClick={handleExportExcel}>
+            <Download size={15} /> Export Audit Trail (Excel)
           </button>
         </div>
       }
