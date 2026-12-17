@@ -5,6 +5,7 @@ import {
   Search, Shield, ShieldAlert, ShieldCheck, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 interface EnrollmentItem {
   faculty_id: number
@@ -524,29 +525,19 @@ export function FaceRegistrationPage() {
                   </select>
                 )}
 
-                <select
-                  value={departmentFilter}
-                  onChange={(e) => {
-                    setDepartmentFilter(e.target.value)
-                    setPage(1)
-                  }}
-                  className="admin-select"
-                >
-                  <option value="all">All Departments</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.code})
-                    </option>
-                  ))}
-                </select>
-
-                <button
-                  type="button"
-                  onClick={() => loadEnrollments(1)}
-                  className="button button-primary"
-                >
-                  Filter
-                </button>
+                <FilterPopover
+                  categories={[
+                    {
+                      key: 'department',
+                      label: 'Department',
+                      selected: departmentFilter,
+                      onChange: (val) => { setDepartmentFilter(val); setPage(1) },
+                      options: departments.map((d) => ({ value: String(d.id), label: d.name, sublabel: d.code })),
+                    },
+                  ]}
+                  onApply={() => loadEnrollments(1)}
+                  onClearAll={() => loadEnrollments(1)}
+                />
               </div>
             </div>
           </div>

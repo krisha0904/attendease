@@ -6,6 +6,7 @@ import {
   Search, ShieldCheck, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 interface AttendanceItem {
   id: number
@@ -517,46 +518,42 @@ export function AttendanceManagementPage() {
             )}
           </div>
 
-          {/* Department Filter */}
-          <select
-            className="admin-select"
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
-          >
-            <option value="all">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({d.code})
-              </option>
-            ))}
-          </select>
-
-          {/* Status Filter */}
-          <select
-            className="admin-select"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="all">All Statuses</option>
-            <option value="present">Present</option>
-            <option value="half_day">Half Day</option>
-            <option value="late">Late Arrival</option>
-            <option value="absent">Absent</option>
-            <option value="on_break">On Break</option>
-          </select>
-
-          {/* Verification Method Filter */}
-          <select
-            className="admin-select"
-            value={verifFilter}
-            onChange={(e) => setVerifFilter(e.target.value)}
-          >
-            <option value="all">All Verification</option>
-            <option value="face_verified">Face Biometric Verified</option>
-            <option value="gps_verified">GPS Geofence Verified</option>
-            <option value="manual_override">Admin Manual Override</option>
-            <option value="unverified">Unverified / Fallback</option>
-          </select>
+          <FilterPopover
+            categories={[
+              {
+                key: 'department',
+                label: 'Department',
+                selected: deptFilter,
+                onChange: setDeptFilter,
+                options: departments.map((d) => ({ value: String(d.id), label: d.name, sublabel: d.code })),
+              },
+              {
+                key: 'status',
+                label: 'Status',
+                selected: statusFilter,
+                onChange: setStatusFilter,
+                options: [
+                  { value: 'present', label: 'Present' },
+                  { value: 'half_day', label: 'Half Day' },
+                  { value: 'late', label: 'Late Arrival' },
+                  { value: 'absent', label: 'Absent' },
+                  { value: 'on_break', label: 'On Break' },
+                ],
+              },
+              {
+                key: 'verification',
+                label: 'Verification',
+                selected: verifFilter,
+                onChange: setVerifFilter,
+                options: [
+                  { value: 'face_verified', label: 'Face Biometric Verified' },
+                  { value: 'gps_verified', label: 'GPS Geofence Verified' },
+                  { value: 'manual_override', label: 'Admin Manual Override' },
+                  { value: 'unverified', label: 'Unverified / Fallback' },
+                ],
+              },
+            ]}
+          />
         </div>
       </div>
 

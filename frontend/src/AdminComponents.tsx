@@ -123,7 +123,7 @@ export function AdminSidebar({
   onSignOut,
   userRole,
   userName,
-  collegeName,
+  collegeName: _collegeName,
   mobileOpen,
   onCloseMobile,
 }: AdminSidebarProps) {
@@ -162,16 +162,6 @@ export function AdminSidebar({
           </div>
         </div>
 
-        <div className="admin-institution-banner">
-          <div className="institution-icon">
-            <Building2 size={16} />
-          </div>
-          <div className="institution-info">
-            <strong>{collegeName || 'Institutional Campus'}</strong>
-            <span>Multi-Tenant Node</span>
-          </div>
-        </div>
-
         <nav className="admin-nav-container">
           {ADMIN_NAV_GROUPS.map((group) => {
             const isOpen = openGroups[group.id] !== false
@@ -189,7 +179,6 @@ export function AdminSidebar({
                 >
                   <span className="admin-group-title">{group.title}</span>
                   <div className="admin-group-controls">
-                    <span className="admin-group-count">{group.items.length}</span>
                     <ChevronDown
                       size={14}
                       className={`admin-chevron ${isOpen ? 'admin-chevron-open' : ''}`}
@@ -276,7 +265,7 @@ export function AdminTopBar({
   currentPageTitle,
   currentCategory,
   userName,
-  userEmail,
+  userEmail: _userEmail,
   onOpenMobile,
   onSignOut,
   onSelectPage,
@@ -398,7 +387,6 @@ export function AdminTopBar({
           </div>
           <div className="admin-profile-text">
             <strong>{userName}</strong>
-            <small>{userEmail}</small>
           </div>
         </div>
 

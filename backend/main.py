@@ -6819,8 +6819,8 @@ def create_app() -> FastAPI:
         total_work_hours = round(total_work_minutes / 60.0, 1)
         avg_hours = round(total_work_hours / logged_days, 1) if logged_days > 0 else 0.0
         leave_days = round(on_leave_days + 0.5 * half_day_days, 1)
-        leave_holiday_hours = round((leave_days + holiday_days) * shift_span_hours, 1)
-        total_accounted_hours = round(total_work_hours + leave_holiday_hours, 1)
+        leave_holiday_hours = 0.0
+        total_accounted_hours = total_work_hours
 
         role_display = (
             target_user.designation

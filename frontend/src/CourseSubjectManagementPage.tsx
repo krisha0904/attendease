@@ -5,6 +5,7 @@ import {
   RefreshCw, Search, Trash2, UserPlus, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 interface CourseItem {
   id: number
@@ -498,32 +499,29 @@ export function CourseSubjectManagementPage() {
               </div>
 
               <div className="admin-filter-group">
-                <select
-                  value={deptFilter}
-                  onChange={(e) => setDeptFilter(e.target.value)}
-                  className="admin-select"
-                >
-                  <option value="all">All Departments</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.code})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="admin-select"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="active">Active Only</option>
-                  <option value="inactive">Inactive Only</option>
-                </select>
-
-                <button type="button" className="button button-primary" onClick={loadCourses}>
-                  Filter
-                </button>
+                <FilterPopover
+                  categories={[
+                    {
+                      key: 'department',
+                      label: 'Department',
+                      selected: deptFilter,
+                      onChange: setDeptFilter,
+                      options: departments.map((d) => ({ value: String(d.id), label: d.name, sublabel: d.code })),
+                    },
+                    {
+                      key: 'status',
+                      label: 'Status',
+                      selected: statusFilter,
+                      onChange: setStatusFilter,
+                      options: [
+                        { value: 'active', label: 'Active Only' },
+                        { value: 'inactive', label: 'Inactive Only' },
+                      ],
+                    },
+                  ]}
+                  onApply={loadCourses}
+                  onClearAll={loadCourses}
+                />
               </div>
             </div>
           </div>
@@ -692,59 +690,44 @@ export function CourseSubjectManagementPage() {
               </div>
 
               <div className="admin-filter-group">
-                <select
-                  value={deptFilter}
-                  onChange={(e) => setDeptFilter(e.target.value)}
-                  className="admin-select"
-                >
-                  <option value="all">All Departments</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={courseFilter}
-                  onChange={(e) => setCourseFilter(e.target.value)}
-                  className="admin-select"
-                >
-                  <option value="all">All Courses</option>
-                  {courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.code})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={semesterFilter}
-                  onChange={(e) => setSemesterFilter(e.target.value)}
-                  className="admin-select"
-                >
-                  <option value="all">All Semesters</option>
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
-                    <option key={s} value={s}>
-                      Semester {s}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={typeFilter}
-                  onChange={(e) => setTypeFilter(e.target.value)}
-                  className="admin-select"
-                >
-                  <option value="all">All Types</option>
-                  <option value="Theory">Theory</option>
-                  <option value="Practical / Lab">Practical / Lab</option>
-                  <option value="Seminar">Seminar</option>
-                </select>
-
-                <button type="button" className="button button-primary" onClick={loadSubjects}>
-                  Filter
-                </button>
+                <FilterPopover
+                  categories={[
+                    {
+                      key: 'department',
+                      label: 'Department',
+                      selected: deptFilter,
+                      onChange: setDeptFilter,
+                      options: departments.map((d) => ({ value: String(d.id), label: d.name })),
+                    },
+                    {
+                      key: 'course',
+                      label: 'Course',
+                      selected: courseFilter,
+                      onChange: setCourseFilter,
+                      options: courses.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                    },
+                    {
+                      key: 'semester',
+                      label: 'Semester',
+                      selected: semesterFilter,
+                      onChange: setSemesterFilter,
+                      options: [1, 2, 3, 4, 5, 6, 7, 8].map((s) => ({ value: String(s), label: `Semester ${s}` })),
+                    },
+                    {
+                      key: 'type',
+                      label: 'Type',
+                      selected: typeFilter,
+                      onChange: setTypeFilter,
+                      options: [
+                        { value: 'Theory', label: 'Theory' },
+                        { value: 'Practical / Lab', label: 'Practical / Lab' },
+                        { value: 'Seminar', label: 'Seminar' },
+                      ],
+                    },
+                  ]}
+                  onApply={loadSubjects}
+                  onClearAll={loadSubjects}
+                />
               </div>
             </div>
           </div>

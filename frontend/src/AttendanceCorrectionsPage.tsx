@@ -5,6 +5,7 @@ import {
   RefreshCw, Search, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 interface CorrectionItem {
   id: number
@@ -385,19 +386,17 @@ export function AttendanceCorrectionsPage() {
             )}
           </div>
 
-          {/* Department Filter */}
-          <select
-            className="admin-select"
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
-          >
-            <option value="all">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({d.code})
-              </option>
-            ))}
-          </select>
+          <FilterPopover
+            categories={[
+              {
+                key: 'department',
+                label: 'Department',
+                selected: deptFilter,
+                onChange: setDeptFilter,
+                options: departments.map((d) => ({ value: String(d.id), label: d.name, sublabel: d.code })),
+              },
+            ]}
+          />
         </div>
       </div>
 

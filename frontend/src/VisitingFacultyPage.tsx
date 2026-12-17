@@ -6,6 +6,7 @@ import {
   UserCheck, UserMinus, UserPlus, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 interface FacultyItem {
   id: number
@@ -451,50 +452,52 @@ export function VisitingFacultyPage({
           </div>
 
           <div className="admin-filter-group">
-            <select
-              value={departmentFilter}
-              onChange={(e) => { setDepartmentFilter(e.target.value); setPage(1) }}
-              className="admin-select"
-            >
-              <option value="all">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-              className="admin-select"
-            >
-              <option value="all">All Statuses</option>
-              <option value="active">Active Only</option>
-              <option value="inactive">Inactive</option>
-              <option value="suspended">Suspended</option>
-            </select>
-
-            <select
-              value={faceFilter}
-              onChange={(e) => { setFaceFilter(e.target.value); setPage(1) }}
-              className="admin-select"
-            >
-              <option value="all">All Biometric Status</option>
-              <option value="approved">Face Approved</option>
-              <option value="pending_approval">Pending Review</option>
-              <option value="not_enrolled">Not Registered</option>
-              <option value="rejected">Rejected</option>
-            </select>
-
-            <select
-              value={sortBy}
-              onChange={(e) => { setSortBy(e.target.value); setPage(1) }}
-              className="admin-select"
-            >
-              <option value="full_name">Sort: Name</option>
-              <option value="employee_id">Sort: Faculty ID</option>
-              <option value="date_of_joining">Sort: Joining Date</option>
-              <option value="created_at">Sort: Registration</option>
-            </select>
+            <FilterPopover
+              categories={[
+                {
+                  key: 'department',
+                  label: 'Department',
+                  selected: departmentFilter,
+                  onChange: (val) => { setDepartmentFilter(val); setPage(1) },
+                  options: departments.map((d) => ({ value: String(d.id), label: d.name })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  selected: statusFilter,
+                  onChange: (val) => { setStatusFilter(val); setPage(1) },
+                  options: [
+                    { value: 'active', label: 'Active Only' },
+                    { value: 'inactive', label: 'Inactive' },
+                    { value: 'suspended', label: 'Suspended' },
+                  ],
+                },
+                {
+                  key: 'face',
+                  label: 'Biometric',
+                  selected: faceFilter,
+                  onChange: (val) => { setFaceFilter(val); setPage(1) },
+                  options: [
+                    { value: 'approved', label: 'Face Approved' },
+                    { value: 'pending_approval', label: 'Pending Review' },
+                    { value: 'not_enrolled', label: 'Not Registered' },
+                    { value: 'rejected', label: 'Rejected' },
+                  ],
+                },
+                {
+                  key: 'sort',
+                  label: 'Sort By',
+                  selected: sortBy,
+                  onChange: (val) => { setSortBy(val === 'all' ? 'full_name' : val); setPage(1) },
+                  options: [
+                    { value: 'full_name', label: 'Name' },
+                    { value: 'employee_id', label: 'Faculty ID' },
+                    { value: 'date_of_joining', label: 'Joining Date' },
+                    { value: 'created_at', label: 'Registration' },
+                  ],
+                },
+              ]}
+            />
 
             <button
               type="button"
