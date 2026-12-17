@@ -6,6 +6,7 @@ import {
   Trash2, UploadCloud, UserCheck, UserPlus, Users, X
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 type ScheduleGridRow = {
   id: string
@@ -844,56 +845,43 @@ export function LectureTimetablePage() {
           </div>
 
           <div className="admin-filter-group">
-            <select
-              className="admin-select"
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-            >
-              <option value="all">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} ({d.code})
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="admin-select"
-              value={courseFilter}
-              onChange={(e) => setCourseFilter(e.target.value)}
-            >
-              <option value="all">All Courses</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.code})
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="admin-select"
-              value={dayFilter}
-              onChange={(e) => setDayFilter(e.target.value)}
-            >
-              <option value="all">All Days</option>
-              {WEEKDAYS.map((w) => (
-                <option key={w.index} value={w.index}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="admin-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All Statuses</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+            <FilterPopover
+              categories={[
+                {
+                  key: 'department',
+                  label: 'Department',
+                  selected: deptFilter,
+                  onChange: setDeptFilter,
+                  options: departments.map((d) => ({ value: String(d.id), label: d.name, sublabel: d.code })),
+                },
+                {
+                  key: 'course',
+                  label: 'Course',
+                  selected: courseFilter,
+                  onChange: setCourseFilter,
+                  options: courses.map((c) => ({ value: String(c.id), label: c.name, sublabel: c.code })),
+                },
+                {
+                  key: 'day',
+                  label: 'Day',
+                  selected: dayFilter,
+                  onChange: setDayFilter,
+                  options: WEEKDAYS.map((w) => ({ value: String(w.index), label: w.label })),
+                },
+                {
+                  key: 'status',
+                  label: 'Status',
+                  selected: statusFilter,
+                  onChange: setStatusFilter,
+                  options: [
+                    { value: 'scheduled', label: 'Scheduled' },
+                    { value: 'in_progress', label: 'In Progress' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' },
+                  ],
+                },
+              ]}
+            />
           </div>
         </div>
       </div>

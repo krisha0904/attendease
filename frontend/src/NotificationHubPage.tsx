@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 
 interface AnnouncementItem {
   id: number
@@ -417,20 +418,17 @@ export const NotificationHubPage: React.FC = () => {
                 <option value="critical">Critical</option>
               </select>
 
-              {/* Department Filter */}
-              <select
-                className="select-field"
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                style={{ width: '180px' }}
-              >
-                <option value="all">All Departments</option>
-                {departments.map((dept) => (
-                  <option key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </option>
-                ))}
-              </select>
+              <FilterPopover
+                categories={[
+                  {
+                    key: 'department',
+                    label: 'Department',
+                    selected: String(deptFilter),
+                    onChange: (val) => setDeptFilter(val === 'all' ? 'all' : Number(val)),
+                    options: departments.map((dept) => ({ value: String(dept.id), label: dept.name })),
+                  },
+                ]}
+              />
             </div>
           </div>
 

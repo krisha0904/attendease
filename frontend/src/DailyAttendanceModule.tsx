@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, errorMessage, fetchJson } from './api'
+import { FilterPopover } from './FilterPopover'
 import type { User } from './App'
 
 export interface TimelineStep {
@@ -286,30 +287,34 @@ export function DailyAttendanceModule({
                 <span>To</span>
                 <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
               </label>
-              <label>
-                <span>Status</span>
-                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                  <option value="all">All Statuses</option>
-                  <option value="present">Present</option>
-                  <option value="punched_out">Punched Out</option>
-                  <option value="late">Late</option>
-                  <option value="half_day">Half Day</option>
-                  <option value="on_break">On Break</option>
-                </select>
-              </label>
-              {mode === 'admin' && (
-                <label>
-                  <span>Department</span>
-                  <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)}>
-                    <option value="all">All Departments</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={String(d.id)}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              <FilterPopover
+                categories={[
+                  {
+                    key: 'status',
+                    label: 'Status',
+                    selected: statusFilter,
+                    onChange: setStatusFilter,
+                    options: [
+                      { value: 'present', label: 'Present' },
+                      { value: 'absent', label: 'Absent' },
+                      { value: 'late', label: 'Late' },
+                      { value: 'half_day', label: 'Half Day' },
+                      { value: 'on_break', label: 'On Break' },
+                    ],
+                  },
+                  ...(mode === 'admin'
+                    ? [
+                        {
+                          key: 'department',
+                          label: 'Department',
+                          selected: deptFilter,
+                          onChange: setDeptFilter,
+                          options: departments.map((d) => ({ value: String(d.id), label: d.name })),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
               <button type="button" className="button button-secondary button-sm" onClick={() => void loadRows()}>
                 <RefreshCw size={13} className={loading ? 'admin-spin' : ''} /> Refresh
               </button>
