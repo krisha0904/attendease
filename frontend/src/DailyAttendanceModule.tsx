@@ -255,22 +255,24 @@ export function DailyAttendanceModule({
 
             <div className="daily-att-toolbar-right">
               {mode === 'admin' && (
-                <button
-                  type="button"
-                  className="button button-secondary button-sm"
-                  onClick={() => void handleExport('pdf')}
-                  title="Export PDF"
-                >
-                  <Download size={14} /> PDF
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary button-sm"
-                  onClick={() => void handleExport('xlsx')}
-                  title="Export Excel"
-                >
-                  <Download size={14} /> Excel
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="button button-secondary button-sm"
+                    onClick={() => void handleExport('pdf')}
+                    title="Export PDF"
+                  >
+                    <Download size={14} /> PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary button-sm"
+                    onClick={() => void handleExport('xlsx')}
+                    title="Export Excel"
+                  >
+                    <Download size={14} /> Excel
+                  </button>
+                </>
               )}
               <button
                 type="button"

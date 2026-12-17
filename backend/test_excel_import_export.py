@@ -23,10 +23,15 @@ def test_xlsx_reader_rejects_non_workbooks():
 
 
 def test_table_pdf_has_pdf_signature_and_complete_document():
-    document = build_table_pdf("Faculty Directory", ["Name", "Employee ID"], [["Faculty One", "00123"]])
+    document = build_table_pdf(
+        "Faculty Directory",
+        ["Name", "Employee ID"],
+        [[f"Faculty {index}", f"{index:05d}"] for index in range(35)],
+    )
 
     assert document.startswith(b"%PDF-1.4")
     assert document.rstrip().endswith(b"%%EOF")
+    assert b"/Count 2" in document
 
 
 def test_export_routes_offer_pdf_and_excel_formats():
