@@ -424,7 +424,12 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
   // ==========================================
   // EXPORTS (EXCEL & PDF VOUCHER)
   // ==========================================
-  const triggerExcelDownload = async (endpoint: string, params: Record<string, string>, filename: string) => {
+  const triggerReportDownload = async (
+    endpoint: string,
+    params: Record<string, string>,
+    filename: string,
+    format: 'xlsx' | 'pdf',
+  ) => {
     try {
       const res = await api.get(endpoint, { params, responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
@@ -436,11 +441,11 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
       link.remove()
       window.URL.revokeObjectURL(url)
     } catch (err) {
-      setFeedback({ type: 'error', message: `Excel export failed: ${errorMessage(err)}` })
+      setFeedback({ type: 'error', message: `${format.toUpperCase()} export failed: ${errorMessage(err)}` })
     }
   }
 
-  const handleDownloadAuditExcel = () => {
+  const handleDownloadAuditReport = (format: 'xlsx' | 'pdf') => {
     const params: Record<string, string> = {
       date_from: dateFrom,
       date_to: dateTo,
@@ -450,23 +455,25 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
     if (auditApprovalFilter !== 'all') params.approval_status = auditApprovalFilter
     if (auditSearch.trim()) params.search = auditSearch.trim()
 
-    void triggerExcelDownload(
-      '/admin/reports/attendance-audit/export.xlsx',
+    void triggerReportDownload(
+      `/admin/reports/attendance-audit/export.${format}`,
       params,
-      `attendance_audit_${dateFrom}_to_${dateTo}.xlsx`
+      `attendance_audit_${dateFrom}_to_${dateTo}.${format}`,
+      format,
     )
   }
 
-  const handleDownloadHonorariumExcel = () => {
+  const handleDownloadHonorariumReport = (format: 'xlsx' | 'pdf') => {
     const params: Record<string, string> = {
       date_from: dateFrom,
       date_to: dateTo,
     }
     if (honorariumDeptFilter !== 'all') params.department_id = String(honorariumDeptFilter)
-    void triggerExcelDownload(
-      '/admin/reports/honorarium/export.xlsx',
+    void triggerReportDownload(
+      `/admin/reports/honorarium/export.${format}`,
       params,
-      `honorarium_summary_${dateFrom}_to_${dateTo}.xlsx`
+      `honorarium_summary_${dateFrom}_to_${dateTo}.${format}`,
+      format,
     )
   }
 
@@ -569,16 +576,28 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ init
 
         {/* Global Action Buttons */}
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={activeTab === 'audit' ? handleDownloadAuditExcel : handleDownloadHonorariumExcel}
-            title="Download Excel workbook for Accounts / Payroll"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px', fontWeight: 700 }}
-          >
-            <FileSpreadsheet size={15} style={{ color: '#16a34a' }} />
-            <span>Download Excel (Accounts)</span>
-          </button>
+          <div className="admin-actions-row">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => activeTab === 'audit' ? handleDownloadAuditReport('pdf') : handleDownloadHonorariumReport('pdf')}
+              title="Download PDF report"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px', fontWeight: 700 }}
+            >
+              <FileText size={15} style={{ color: '#dc2626' }} />
+              <span>Download PDF</span>
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => activeTab === 'audit' ? handleDownloadAuditReport('xlsx') : handleDownloadHonorariumReport('xlsx')}
+              title="Download Excel report"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontSize: '12px', fontWeight: 700 }}
+            >
+              <FileSpreadsheet size={15} style={{ color: '#16a34a' }} />
+              <span>Download Excel</span>
+            </button>
+          </div>
 
           <button
             type="button"

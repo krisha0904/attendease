@@ -66,13 +66,13 @@ export function AuditLogsPage() {
     loadLogs()
   }, [actionFilter])
 
-  const handleExportExcel = async () => {
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
     try {
-      const res = await api.get('/admin/export/audit_logs.xlsx', { responseType: 'blob' })
+      const res = await api.get(`/admin/export/audit_logs.${format}`, { responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `audit_trail_${new Date().toISOString().split('T')[0]}.xlsx`)
+      link.setAttribute('download', `audit_trail_${new Date().toISOString().split('T')[0]}.${format}`)
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -97,9 +97,14 @@ export function AuditLogsPage() {
           <button className="button button-secondary" onClick={loadLogs} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
-          <button className="button button-primary" onClick={handleExportExcel}>
-            <Download size={15} /> Export Audit Trail (Excel)
-          </button>
+          <div className="admin-actions-row">
+            <button className="button button-secondary" onClick={() => void handleExport('pdf')}>
+              <Download size={15} /> PDF
+            </button>
+            <button className="button button-primary" onClick={() => void handleExport('xlsx')}>
+              <Download size={15} /> Excel
+            </button>
+          </div>
         </div>
       }
       stats={[

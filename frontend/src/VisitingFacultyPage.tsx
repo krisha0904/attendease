@@ -366,6 +366,22 @@ export function VisitingFacultyPage({
     '9. Account Activity',
   ]
 
+  const handleExportFaculty = async (format: 'xlsx' | 'pdf') => {
+    try {
+      const res = await api.get(`/admin/export/faculty.${format}`, { responseType: 'blob' })
+      const url = window.URL.createObjectURL(new Blob([res.data]))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `visiting_faculty_${new Date().toISOString().split('T')[0]}.${format}`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
+
   return (
     <div className="daily-att-page">
       {/* Page Header */}
@@ -386,25 +402,10 @@ export function VisitingFacultyPage({
           >
             <UserPlus size={15} /> Add Visiting Faculty
           </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={async () => {
-              try {
-                const res = await api.get('/admin/export/faculty.xlsx', { responseType: 'blob' })
-                const url = window.URL.createObjectURL(new Blob([res.data]))
-                const link = document.createElement('a')
-                link.href = url
-                link.setAttribute('download', `visiting_faculty_${new Date().toISOString().split('T')[0]}.xlsx`)
-                document.body.appendChild(link)
-                link.click()
-                link.remove()
-                window.URL.revokeObjectURL(url)
-              } catch (err) {
-                setError(errorMessage(err))
-              }
-            }}
-          >
+          <button type="button" className="button button-secondary" onClick={() => void handleExportFaculty('pdf')}>
+            <Download size={15} /> Export PDF
+          </button>
+          <button type="button" className="button button-secondary" onClick={() => void handleExportFaculty('xlsx')}>
             <Download size={15} /> Export Excel
           </button>
         </div>

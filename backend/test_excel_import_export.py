@@ -1,7 +1,7 @@
 import pytest
 
 import main
-from timesheet_export import build_table_xlsx, read_xlsx_rows
+from timesheet_export import build_table_pdf, build_table_xlsx, read_xlsx_rows
 
 
 def test_table_xlsx_round_trips_as_excel_rows():
@@ -22,10 +22,19 @@ def test_xlsx_reader_rejects_non_workbooks():
         read_xlsx_rows(b"not an Excel workbook")
 
 
-def test_csv_download_routes_are_not_registered():
+def test_table_pdf_has_pdf_signature_and_complete_document():
+    document = build_table_pdf("Faculty Directory", ["Name", "Employee ID"], [["Faculty One", "00123"]])
+
+    assert document.startswith(b"%PDF-1.4")
+    assert document.rstrip().endswith(b"%%EOF")
+
+
+def test_export_routes_offer_pdf_and_excel_formats():
     paths = {route.path for route in main.app.routes}
 
-    assert "/admin/reports/attendance.csv" not in paths
-    assert "/admin/reports/attendance-audit/export-csv" not in paths
-    assert "/admin/export/{dataset}" not in paths
+    assert "/admin/reports/attendance.xlsx" in paths
+    assert "/admin/reports/attendance.pdf" in paths
+    assert "/admin/reports/attendance-audit/export.xlsx" in paths
+    assert "/admin/reports/attendance-audit/export.pdf" in paths
     assert "/admin/export/{dataset}.xlsx" in paths
+    assert "/admin/export/{dataset}.pdf" in paths

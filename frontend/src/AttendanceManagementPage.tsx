@@ -283,24 +283,24 @@ export function AttendanceManagementPage() {
     }
   }
 
-  // Export Excel
-  const handleExportExcel = async () => {
+  // Export filtered attendance in the selected file format.
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
     try {
       const params: Record<string, string> = {}
       if (selectedDate) params.report_date = selectedDate
       if (deptFilter !== 'all') params.department_id = deptFilter
       if (statusFilter !== 'all') params.status_filter = statusFilter
-      const res = await api.get('/admin/attendance/export.xlsx', { params, responseType: 'blob' })
+      const res = await api.get(`/admin/attendance/export.${format}`, { params, responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `attendance_${selectedDate || 'report'}.xlsx`)
+      link.setAttribute('download', `attendance_${selectedDate || 'report'}.${format}`)
       document.body.appendChild(link)
       link.click()
       link.remove()
       window.URL.revokeObjectURL(url)
     } catch (err) {
-      setFeedback({ type: 'error', message: `Excel export failed: ${errorMessage(err)}` })
+      setFeedback({ type: 'error', message: `${format.toUpperCase()} export failed: ${errorMessage(err)}` })
     }
   }
 
@@ -361,14 +361,14 @@ export function AttendanceManagementPage() {
         </div>
 
         <div className="admin-header-actions">
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={handleExportExcel}
-            title="Export filtered records to Excel"
-          >
-            <Download size={14} /> Export Excel
-          </button>
+          <div className="admin-actions-row">
+            <button type="button" className="button button-secondary" onClick={() => void handleExport('pdf')}>
+              <Download size={14} /> PDF
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => void handleExport('xlsx')}>
+              <Download size={14} /> Excel
+            </button>
+          </div>
 
           <button
             type="button"

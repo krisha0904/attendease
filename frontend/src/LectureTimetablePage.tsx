@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, CalendarCheck, CheckCircle2,
-  Clock, Clock3, Copy, DoorOpen, Download, Edit3, FileSpreadsheet,
+  ChevronDown, ChevronRight, Clock, Clock3, Copy, DoorOpen, Download, Edit3, FileSpreadsheet,
   LayoutGrid, List, Plus, Power, RefreshCw, Search, ShieldAlert,
   Trash2, UploadCloud, UserCheck, UserPlus, Users, X
 } from 'lucide-react'
@@ -152,7 +152,7 @@ export function LectureTimetablePage() {
   const [courseFilter, setCourseFilter] = useState('all')
   const [dayFilter, setDayFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [facultyFilter, setFacultyFilter] = useState('all')
+  const [expandedFacultyId, setExpandedFacultyId] = useState<number | null>(null)
 
   // Modals
   const [showAddEditModal, setShowAddEditModal] = useState(false)
@@ -205,7 +205,6 @@ export function LectureTimetablePage() {
       const params = new URLSearchParams()
       if (deptFilter !== 'all') params.append('department_id', deptFilter)
       if (courseFilter !== 'all') params.append('course_id', courseFilter)
-      if (facultyFilter !== 'all') params.append('faculty_id', facultyFilter)
       if (dayFilter !== 'all') params.append('day_of_week', dayFilter)
       if (statusFilter !== 'all') params.append('status_filter', statusFilter)
       if (search.trim()) params.append('search', search.trim())
@@ -215,37 +214,14 @@ export function LectureTimetablePage() {
       )
       const nextLectures = res.items || []
       setLectures(nextLectures)
-      if (facultyFilter === 'all') {
-        setSummary(res.summary || {
-          total_lectures: 0,
-          today_lectures: 0,
-          assigned_faculty_count: 0,
-          classrooms_allocated: 0,
-          substitute_count: 0,
-          cancelled_count: 0,
-        })
-      } else {
-        const now = new Date()
-        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-        const todayWeekday = (now.getDay() + 6) % 7
-        const rooms = new Set(
-          nextLectures
-            .map((lecture) => lecture.classroom_id ? `classroom-${lecture.classroom_id}` : lecture.room?.trim())
-            .filter((room): room is string => Boolean(room)),
-        )
-        setSummary({
-          total_lectures: nextLectures.length,
-          today_lectures: nextLectures.filter((lecture) =>
-            lecture.day_of_week === todayWeekday &&
-            (!lecture.lecture_date || lecture.lecture_date === today) &&
-            lecture.status !== 'cancelled',
-          ).length,
-          assigned_faculty_count: nextLectures.some((lecture) => lecture.user_id) ? 1 : 0,
-          classrooms_allocated: rooms.size,
-          substitute_count: nextLectures.filter((lecture) => lecture.substitute_faculty_id !== null).length,
-          cancelled_count: nextLectures.filter((lecture) => lecture.status === 'cancelled').length,
-        })
-      }
+      setSummary(res.summary || {
+        total_lectures: 0,
+        today_lectures: 0,
+        assigned_faculty_count: 0,
+        classrooms_allocated: 0,
+        substitute_count: 0,
+        cancelled_count: 0,
+      })
     } catch (err) {
       setFeedback({ type: 'error', message: errorMessage(err) })
     } finally {
@@ -281,7 +257,7 @@ export function LectureTimetablePage() {
 
   useEffect(() => {
     void loadTimetable()
-  }, [deptFilter, courseFilter, dayFilter, statusFilter, facultyFilter, search])
+  }, [deptFilter, courseFilter, dayFilter, statusFilter, search])
 
   // Real-time pre-flight conflict check in Add/Edit modal
   useEffect(() => {
@@ -669,6 +645,25 @@ export function LectureTimetablePage() {
     }
   }
 
+  const searchTerm = search.trim().toLowerCase()
+  const facultyScheduleRows = facultyMembers
+    .filter((faculty) => deptFilter === 'all' || String(faculty.department_id) === deptFilter)
+    .map((faculty) => ({
+      faculty,
+      lectures: lectures
+        .filter((lecture) => lecture.user_id === faculty.id || lecture.substitute_faculty_id === faculty.id)
+        .sort((first, second) =>
+          first.day_of_week - second.day_of_week ||
+          first.start_time.localeCompare(second.start_time),
+        ),
+    }))
+    .filter(({ faculty, lectures: facultyLectures }) =>
+      !searchTerm ||
+      `${faculty.full_name} ${faculty.employee_id} ${faculty.department || ''}`.toLowerCase().includes(searchTerm) ||
+      facultyLectures.length > 0,
+    )
+    .sort((first, second) => first.faculty.full_name.localeCompare(second.faculty.full_name))
+
   return (
     <div className="admin-page-container">
       {/* Page Header */}
@@ -797,28 +792,11 @@ export function LectureTimetablePage() {
       {/* Filters Bar */}
       <div className="panel mb-4">
         <div className="admin-filters-flex">
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 220 }}>
-            <span className="admin-filter-label">Faculty schedule</span>
-            <select
-              className="admin-select"
-              aria-label="Show timetable for faculty member"
-              value={facultyFilter}
-              onChange={(event) => setFacultyFilter(event.target.value)}
-            >
-              <option value="all">All faculty</option>
-              {facultyMembers.map((faculty) => (
-                <option key={faculty.id} value={String(faculty.id)}>
-                  {faculty.full_name} ({faculty.employee_id})
-                </option>
-              ))}
-            </select>
-          </label>
-
           <div className="admin-search-box">
             <Search size={15} />
             <input
               type="text"
-              placeholder="Search by subject, faculty, course, or room..."
+              placeholder="Search faculty, subject, course, or room..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -1007,126 +985,198 @@ export function LectureTimetablePage() {
           })}
         </div>
       ) : (
-        /* ================= TABLE DIRECTORY VIEW ================= */
+        /* ================= FACULTY SCHEDULE DIRECTORY ================= */
         <div className="panel">
+          <p className="muted" style={{ margin: '0 0 12px' }}>
+            Select a faculty member or the arrow to view their lectures.
+          </p>
           <div className="table-scroll">
             <table className="admin-data-table">
               <thead>
                 <tr>
-                  <th>Day & Slot</th>
-                  <th>Subject & Curriculum</th>
-                  <th>Faculty & Substitute</th>
-                  <th>Department & Course</th>
-                  <th>Room Allocation</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th>Faculty Member</th>
+                  <th>Department</th>
+                  <th>Scheduled Lectures</th>
+                  <th aria-label="Expand faculty schedule"></th>
                 </tr>
               </thead>
               <tbody>
-                {lectures.length === 0 ? (
+                {facultyScheduleRows.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center p-6 text-muted">
-                      No lecture timetable records match the selected filters.
+                    <td colSpan={4} className="text-center p-6 text-muted">
+                      No faculty members match your search and department filters.
                     </td>
                   </tr>
                 ) : (
-                  lectures.map((lec) => (
-                    <tr key={lec.id}>
-                      <td>
-                        <strong>{lec.day_name}</strong>
-                        <div style={{ fontSize: 11, color: '#2563eb', fontWeight: 600 }}>
-                          {lec.start_time} – {lec.end_time}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 700, color: '#0f172a' }}>{lec.subject}</div>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2 }}>
-                          <span className="dept-tag">{lec.lecture_type}</span>
-                          {lec.subject_code && (
-                            <span style={{ fontSize: 11, color: '#64748b' }}>{lec.subject_code}</span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <div className="faculty-avatar-circle" style={{ width: 24, height: 24, fontSize: 10 }}>
-                            {lec.faculty_name.charAt(0)}
-                          </div>
-                          <div>
-                            <strong style={{ fontSize: 12 }}>{lec.faculty_name}</strong>
-                            <div style={{ fontSize: 10, color: '#64748b' }}>{lec.employee_id}</div>
-                          </div>
-                        </div>
-                        {lec.substitute_faculty_name && (
-                          <div className="session-substitute-pill" style={{ marginTop: 4 }}>
-                            <UserCheck size={11} />
-                            Sub: {lec.substitute_faculty_name}
-                          </div>
+                  facultyScheduleRows.map(({ faculty, lectures: facultyLectures }) => {
+                    const isExpanded = expandedFacultyId === faculty.id
+                    return (
+                      <React.Fragment key={faculty.id}>
+                        <tr style={{ background: isExpanded ? '#f8fafc' : undefined }}>
+                          <td>
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-controls={`faculty-schedule-${faculty.id}`}
+                              onClick={() => setExpandedFacultyId(isExpanded ? null : faculty.id)}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                width: '100%',
+                                padding: 0,
+                                border: 0,
+                                background: 'transparent',
+                                color: 'inherit',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <span className="faculty-avatar-circle" style={{ width: 30, height: 30, fontSize: 12 }}>
+                                {faculty.full_name.charAt(0).toUpperCase()}
+                              </span>
+                              <span>
+                                <strong style={{ display: 'block' }}>{faculty.full_name}</strong>
+                                <span style={{ fontSize: 11, color: '#64748b' }}>{faculty.employee_id}</span>
+                              </span>
+                            </button>
+                          </td>
+                          <td>{faculty.department || 'General Dept'}</td>
+                          <td>
+                            <span className="dept-tag">
+                              {facultyLectures.length} {facultyLectures.length === 1 ? 'lecture' : 'lectures'}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              className="button button-secondary button-compact"
+                              aria-label={`${isExpanded ? 'Hide' : 'Show'} ${faculty.full_name}'s lectures`}
+                              aria-expanded={isExpanded}
+                              aria-controls={`faculty-schedule-${faculty.id}`}
+                              onClick={() => setExpandedFacultyId(isExpanded ? null : faculty.id)}
+                              title={isExpanded ? 'Hide lectures' : 'Show lectures'}
+                            >
+                              {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                            </button>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr id={`faculty-schedule-${faculty.id}`}>
+                            <td colSpan={4} style={{ padding: 12, background: '#f8fafc' }}>
+                              {facultyLectures.length === 0 ? (
+                                <div className="text-center p-4 text-muted">
+                                  No lectures match the selected filters for this faculty member.
+                                </div>
+                              ) : (
+                                <div className="table-scroll" style={{ border: '1px solid #e2e8f0', borderRadius: 8 }}>
+                                  <table className="admin-data-table" style={{ margin: 0 }}>
+                                    <thead>
+                                      <tr>
+                                        <th>Day & Slot</th>
+                                        <th>Subject & Course</th>
+                                        <th>Room</th>
+                                        <th>Status</th>
+                                        <th style={{ textAlign: 'right' }}>Actions</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {facultyLectures.map((lecture) => (
+                                        <tr key={lecture.id}>
+                                          <td>
+                                            <strong>{lecture.day_name}</strong>
+                                            <div style={{ fontSize: 11, color: '#2563eb', fontWeight: 600 }}>
+                                              {lecture.start_time} – {lecture.end_time}
+                                            </div>
+                                          </td>
+                                          <td>
+                                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{lecture.subject}</div>
+                                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 2 }}>
+                                              <span className="dept-tag">{lecture.lecture_type}</span>
+                                              <span style={{ fontSize: 11, color: '#64748b' }}>
+                                                {lecture.course_name
+                                                  ? `${lecture.course_name} (Sem ${lecture.semester || 1})`
+                                                  : lecture.subject_code || 'Core Subject'}
+                                              </span>
+                                            </div>
+                                            {lecture.substitute_faculty_id === faculty.id && (
+                                              <div className="session-substitute-pill" style={{ marginTop: 4 }}>
+                                                <UserCheck size={11} /> Substitute assignment
+                                              </div>
+                                            )}
+                                            {lecture.substitute_faculty_name && lecture.substitute_faculty_id !== faculty.id && (
+                                              <div className="session-substitute-pill" style={{ marginTop: 4 }}>
+                                                <UserCheck size={11} /> Sub: {lecture.substitute_faculty_name}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                              <DoorOpen size={13} style={{ color: '#64748b' }} />
+                                              <strong>{lecture.room || 'TBA'}</strong>
+                                            </div>
+                                            {lecture.building && (
+                                              <div style={{ fontSize: 10.5, color: '#64748b' }}>
+                                                {lecture.building} {lecture.floor ? `· ${lecture.floor}` : ''}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td>
+                                            {renderStatusBadge(lecture.status)}
+                                            {lecture.cancellation_reason && (
+                                              <div style={{ fontSize: 10, color: '#dc2626', marginTop: 2 }}>
+                                                {lecture.cancellation_reason}
+                                              </div>
+                                            )}
+                                          </td>
+                                          <td style={{ textAlign: 'right' }}>
+                                            <div className="admin-inline-actions" style={{ justifyContent: 'flex-end' }}>
+                                              <button
+                                                type="button"
+                                                className="button button-secondary button-compact"
+                                                onClick={() => openSubstituteModal(lecture)}
+                                                title="Assign Substitute Faculty"
+                                              >
+                                                <UserPlus size={12} />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="button button-secondary button-compact"
+                                                onClick={() => openStatusModal(lecture)}
+                                                title="Status Lifecycle"
+                                              >
+                                                <Power size={12} />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="button button-secondary button-compact"
+                                                onClick={() => openEditModal(lecture)}
+                                                title="Edit Lecture"
+                                              >
+                                                <Edit3 size={12} />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="button button-danger button-compact"
+                                                onClick={() => handleDeleteLecture(lecture)}
+                                                title="Deactivate Lecture"
+                                              >
+                                                <Trash2 size={12} />
+                                              </button>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td>
-                        <div>{lec.department_name || 'General Dept'}</div>
-                        <div style={{ fontSize: 11, color: '#64748b' }}>
-                          {lec.course_name ? `${lec.course_name} (Sem ${lec.semester || 1})` : 'Core Subject'}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <DoorOpen size={13} style={{ color: '#64748b' }} />
-                          <strong>{lec.room || 'TBA'}</strong>
-                        </div>
-                        {lec.building && (
-                          <div style={{ fontSize: 10.5, color: '#64748b' }}>
-                            {lec.building} {lec.floor ? `· ${lec.floor}` : ''}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        {renderStatusBadge(lec.status)}
-                        {lec.cancellation_reason && (
-                          <div style={{ fontSize: 10, color: '#dc2626', marginTop: 2 }}>
-                            {lec.cancellation_reason}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div className="admin-inline-actions" style={{ justifyContent: 'flex-end' }}>
-                          <button
-                            type="button"
-                            className="button button-secondary button-compact"
-                            onClick={() => openSubstituteModal(lec)}
-                            title="Assign Substitute Faculty"
-                          >
-                            <UserPlus size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="button button-secondary button-compact"
-                            onClick={() => openStatusModal(lec)}
-                            title="Status Lifecycle"
-                          >
-                            <Power size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="button button-secondary button-compact"
-                            onClick={() => openEditModal(lec)}
-                            title="Edit Lecture"
-                          >
-                            <Edit3 size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="button button-danger button-compact"
-                            onClick={() => handleDeleteLecture(lec)}
-                            title="Delete"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                      </React.Fragment>
+                    )
+                  })
                 )}
               </tbody>
             </table>

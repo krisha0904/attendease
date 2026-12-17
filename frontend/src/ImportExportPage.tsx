@@ -84,15 +84,17 @@ export function ImportExportPage() {
     }
   }
 
-  const handleDownloadExport = async (dataset: string, defaultName: string) => {
+  const handleDownloadExport = async (dataset: string, defaultName: string, format: 'xlsx' | 'pdf') => {
     try {
       const endpoint =
-        dataset === 'honorarium' ? '/admin/reports/honorarium/export.xlsx' : `/admin/export/${dataset}.xlsx`
+        dataset === 'honorarium'
+          ? `/admin/reports/honorarium/export.${format}`
+          : `/admin/export/${dataset}.${format}`
       const res = await api.get(endpoint, { responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `${defaultName}_${new Date().toISOString().split('T')[0]}.xlsx`)
+      link.setAttribute('download', `${defaultName}_${new Date().toISOString().split('T')[0]}.${format}`)
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -244,12 +246,14 @@ export function ImportExportPage() {
                   <p className="text-xs text-muted">Full faculty roster, departments, contact info, biometric enrolment.</p>
                 </div>
               </div>
-              <button
-                className="button button-secondary button-sm"
-                onClick={() => handleDownloadExport('faculty', 'faculty_directory')}
-              >
-                <Download size={13} /> Export Excel
-              </button>
+              <div className="admin-actions-row">
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('faculty', 'faculty_directory', 'pdf')}>
+                  <Download size={13} /> PDF
+                </button>
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('faculty', 'faculty_directory', 'xlsx')}>
+                  <Download size={13} /> Excel
+                </button>
+              </div>
             </div>
 
             <div className="import-export-action">
@@ -262,12 +266,14 @@ export function ImportExportPage() {
                   <p className="text-xs text-muted">Delivered lecture timestamps, teaching hours, biometric and GPS proofs.</p>
                 </div>
               </div>
-              <button
-                className="button button-secondary button-sm"
-                onClick={() => handleDownloadExport('attendance', 'master_attendance')}
-              >
-                <Download size={13} /> Export Excel
-              </button>
+              <div className="admin-actions-row">
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('attendance', 'master_attendance', 'pdf')}>
+                  <Download size={13} /> PDF
+                </button>
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('attendance', 'master_attendance', 'xlsx')}>
+                  <Download size={13} /> Excel
+                </button>
+              </div>
             </div>
 
             <div className="import-export-action">
@@ -280,12 +286,14 @@ export function ImportExportPage() {
                   <p className="text-xs text-muted">Billing statements, verified taught hours, hourly rate matrix, clearances.</p>
                 </div>
               </div>
-              <button
-                className="button button-secondary button-sm"
-                onClick={() => handleDownloadExport('honorarium', 'honorarium_statement')}
-              >
-                <Download size={13} /> Export Excel
-              </button>
+              <div className="admin-actions-row">
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('honorarium', 'honorarium_statement', 'pdf')}>
+                  <Download size={13} /> PDF
+                </button>
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('honorarium', 'honorarium_statement', 'xlsx')}>
+                  <Download size={13} /> Excel
+                </button>
+              </div>
             </div>
 
             <div className="import-export-action">
@@ -298,12 +306,14 @@ export function ImportExportPage() {
                   <p className="text-xs text-muted">Chronological administrative action events, IPs, and timestamps.</p>
                 </div>
               </div>
-              <button
-                className="button button-secondary button-sm"
-                onClick={() => handleDownloadExport('audit_logs', 'system_audit_trail')}
-              >
-                <Download size={13} /> Export Excel
-              </button>
+              <div className="admin-actions-row">
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('audit_logs', 'system_audit_trail', 'pdf')}>
+                  <Download size={13} /> PDF
+                </button>
+                <button className="button button-secondary button-sm" onClick={() => void handleDownloadExport('audit_logs', 'system_audit_trail', 'xlsx')}>
+                  <Download size={13} /> Excel
+                </button>
+              </div>
             </div>
           </div>
         </div>

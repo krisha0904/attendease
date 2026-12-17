@@ -5,6 +5,7 @@ Zero external dependencies required so exports work reliably in all environments
 from __future__ import annotations
 
 import io
+import posixpath
 import zipfile
 import zlib
 from xml.etree import ElementTree
@@ -68,10 +69,34 @@ def build_table_xlsx(sheet_name: str, headers: list[str], rows: list[list[object
 def read_xlsx_rows(content: bytes, max_rows: int = 5000) -> list[list[str]]:
     """Read the first worksheet from an Excel workbook without external dependencies."""
     namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    relationship_namespace = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    package_namespace = "{http://schemas.openxmlformats.org/package/2006/relationships}"
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as workbook:
-            if "xl/worksheets/sheet1.xml" not in workbook.namelist():
+            workbook_entries = workbook.infolist()
+            if len(workbook_entries) > 1000 or sum(entry.file_size for entry in workbook_entries) > 50 * 1024 * 1024:
+                raise ValueError("The Excel workbook contains too much data.")
+            workbook_root = ElementTree.fromstring(workbook.read("xl/workbook.xml"))
+            relationships_root = ElementTree.fromstring(workbook.read("xl/_rels/workbook.xml.rels"))
+            first_sheet = workbook_root.find(f"{namespace}sheets/{namespace}sheet")
+            if first_sheet is None:
                 raise ValueError("The Excel workbook does not contain a first worksheet.")
+            relationship_id = first_sheet.attrib.get(f"{relationship_namespace}id")
+            relationship = next(
+                (item for item in relationships_root.findall(f"{package_namespace}Relationship")
+                 if item.attrib.get("Id") == relationship_id),
+                None,
+            )
+            target = relationship.attrib.get("Target", "") if relationship is not None else ""
+            if relationship is None or relationship.attrib.get("TargetMode") == "External":
+                raise ValueError("The Excel workbook does not contain a readable first worksheet.")
+            sheet_path = (
+                target.lstrip("/")
+                if target.startswith("/")
+                else posixpath.normpath(posixpath.join("xl", target))
+            )
+            if not sheet_path.startswith("xl/worksheets/") or sheet_path not in workbook.namelist():
+                raise ValueError("The Excel workbook does not contain a readable first worksheet.")
 
             shared_strings: list[str] = []
             if "xl/sharedStrings.xml" in workbook.namelist():
@@ -81,9 +106,12 @@ def read_xlsx_rows(content: bytes, max_rows: int = 5000) -> list[list[str]]:
                         text.text or "" for text in item.iter(f"{namespace}t")
                     ))
 
-            sheet_root = ElementTree.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+            sheet_root = ElementTree.fromstring(workbook.read(sheet_path))
             output: list[list[str]] = []
-            for row_element in sheet_root.findall(f".//{namespace}sheetData/{namespace}row"):
+            sheet_rows = sheet_root.findall(f".//{namespace}sheetData/{namespace}row")
+            if len(sheet_rows) > max_rows + 1:
+                raise ValueError(f"The Excel workbook cannot contain more than {max_rows} data rows.")
+            for row_element in sheet_rows:
                 cells: dict[int, str] = {}
                 for cell in row_element.findall(f"{namespace}c"):
                     reference = cell.attrib.get("r", "")
@@ -760,6 +788,119 @@ def _finalize_pdf(pages: list[_PdfCanvas], margin_x: float, page_w: float, page_
         ).encode("latin-1")
     )
     return out.getvalue()
+
+
+def build_table_pdf(title: str, headers: list[str], rows: list[list[object]]) -> bytes:
+    """Build a paginated A4 landscape PDF table with repeated headings."""
+    if not headers:
+        raise ValueError("A PDF export requires at least one column.")
+    if any(len(row) != len(headers) for row in rows):
+        raise ValueError("Every PDF export row must match its header count.")
+
+    page_width = 842.0
+    page_height = 595.0
+    margin_x = 28.0
+    table_width = page_width - margin_x * 2
+    font_size = 7.0
+    weights = [
+        max(
+            8,
+            min(
+                34,
+                max(
+                    len(str(header)),
+                    max((len(str(row[index] or "")) for row in rows), default=0),
+                ),
+            ),
+        )
+        for index, header in enumerate(headers)
+    ]
+    weight_total = sum(weights)
+    column_widths = [table_width * weight / weight_total for weight in weights]
+
+    def wrap(value: object, max_chars: int, max_lines: int = 3) -> list[str]:
+        words = str(value if value is not None else "").split()
+        if not words:
+            return [""]
+        lines: list[str] = []
+        current = ""
+        for word in words:
+            while len(word) > max_chars:
+                if current:
+                    lines.append(current)
+                    current = ""
+                lines.append(word[:max_chars])
+                word = word[max_chars:]
+            candidate = f"{current} {word}".strip()
+            if len(candidate) > max_chars and current:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
+            lines.append(current)
+        if len(lines) > max_lines:
+            lines = lines[:max_lines]
+            lines[-1] = _truncate(lines[-1], max_chars)
+        return lines
+
+    pages: list[_PdfCanvas] = []
+    current_canvas: _PdfCanvas | None = None
+    row_y = 0.0
+
+    def start_page() -> _PdfCanvas:
+        canvas = _PdfCanvas(page_width, page_height)
+        canvas.rect(0, 0, page_width, page_height, fill="#FFFFFF")
+        canvas.rect(0, 0, page_width, 5, fill="#0284C7")
+        canvas.text(margin_x, 32, title, size=16, bold=True, color="#0F172A")
+        canvas.text(margin_x, 50, "AttendEase report | Generated for authorized institutional use", size=8, color="#64748B")
+        y = 67.0
+        header_height = 34.0
+        canvas.rect(margin_x, y, table_width, header_height, fill="#EAF3FA", stroke="#CBD5E1", lw=0.6)
+        x = margin_x
+        for index, header in enumerate(headers):
+            width = column_widths[index]
+            max_chars = max(6, int((width - 10) / (font_size * 0.51)))
+            for line_index, line in enumerate(wrap(header, max_chars, 2)):
+                canvas.text(x + 5, y + 13 + line_index * 9, line, size=font_size, bold=True, color="#0F172A")
+            if index:
+                canvas.line(x, y, x, y + header_height, color="#CBD5E1", lw=0.5)
+            x += width
+        pages.append(canvas)
+        return canvas
+
+    current_canvas = start_page()
+    row_y = 101.0
+    for row_index, row in enumerate(rows):
+        cell_lines = []
+        for index, value in enumerate(row):
+            max_chars = max(6, int((column_widths[index] - 10) / (font_size * 0.51)))
+            cell_lines.append(wrap(value, max_chars))
+        row_height = max(22.0, max(len(lines) for lines in cell_lines) * 9.0 + 8.0)
+        if row_y + row_height > page_height - 27:
+            current_canvas = start_page()
+            row_y = 101.0
+
+        assert current_canvas is not None
+        fill = "#FFFFFF" if row_index % 2 == 0 else "#F7FAFC"
+        current_canvas.rect(margin_x, row_y, table_width, row_height, fill=fill, stroke="#E2E8F0", lw=0.45)
+        x = margin_x
+        for index, lines in enumerate(cell_lines):
+            width = column_widths[index]
+            for line_index, line in enumerate(lines):
+                current_canvas.text(
+                    x + 5,
+                    row_y + 13 + line_index * 9,
+                    line,
+                    size=font_size,
+                    color="#334155",
+                )
+            if index:
+                current_canvas.line(x, row_y, x, row_y + row_height, color="#E2E8F0", lw=0.45)
+            x += width
+        row_y += row_height
+
+    return _finalize_pdf(pages, margin_x, page_width, page_height)
 
 
 def build_admin_timesheet_summary_pdf(payload: dict) -> bytes:

@@ -176,16 +176,16 @@ export function DailyAttendanceModule({
     setAppliedSearch(searchInput)
   }
 
-  const handleExportExcel = async () => {
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
     try {
-      const res = await api.get('/admin/attendance/export.xlsx', {
-        params: { report_date: endDate },
+      const res = await api.get(`/admin/attendance/export.${format}`, {
+        params: { start_date: startDate, end_date: endDate },
         responseType: 'blob',
       })
       const url = window.URL.createObjectURL(new Blob([res.data]))
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `attendance_${startDate}_to_${endDate}.xlsx`)
+      link.setAttribute('download', `attendance_${startDate}_to_${endDate}.${format}`)
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -258,10 +258,18 @@ export function DailyAttendanceModule({
                 <button
                   type="button"
                   className="button button-secondary button-sm"
-                  onClick={handleExportExcel}
+                  onClick={() => void handleExport('pdf')}
+                  title="Export PDF"
+                >
+                  <Download size={14} /> PDF
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary button-sm"
+                  onClick={() => void handleExport('xlsx')}
                   title="Export Excel"
                 >
-                  <Download size={14} /> Export
+                  <Download size={14} /> Excel
                 </button>
               )}
               <button

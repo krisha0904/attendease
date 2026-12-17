@@ -30,6 +30,7 @@ import liveness_service
 from timesheet_export import (
     build_admin_timesheet_summary_pdf,
     build_admin_timesheet_summary_xlsx,
+    build_table_pdf,
     build_table_xlsx,
     build_timesheet_pdf,
     build_timesheet_xlsx,
@@ -48,6 +49,25 @@ def _xlsx_download(content: bytes, filename: str) -> StreamingResponse:
         io.BytesIO(content),
         media_type=XLSX_MEDIA_TYPE,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _table_download(
+    title: str,
+    headers: list[str] | tuple[str, ...],
+    rows: list[list[object]] | list[tuple[object, ...]],
+    filename_base: str,
+    as_pdf: bool,
+) -> StreamingResponse:
+    if as_pdf:
+        return StreamingResponse(
+            io.BytesIO(build_table_pdf(title, list(headers), [list(row) for row in rows])),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.pdf"'},
+        )
+    return _xlsx_download(
+        build_table_xlsx(title[:31], list(headers), [list(row) for row in rows]),
+        f"{filename_base}.xlsx",
     )
 
 
@@ -9133,8 +9153,10 @@ def create_app() -> FastAPI:
             "record": _attendance_payload(record),
         }
 
+    @app.get("/admin/attendance/export.pdf")
     @app.get("/admin/attendance/export.xlsx")
     def export_attendance_xlsx(
+        request: Request,
         report_date: date | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
@@ -9197,9 +9219,12 @@ def create_app() -> FastAPI:
                 rec.override_reason or "",
             ])
 
-        return _xlsx_download(
-            build_table_xlsx("Attendance", headers, export_rows),
-            f"attendance_{target_start}_{target_end}.xlsx",
+        return _table_download(
+            "Attendance Report",
+            headers,
+            export_rows,
+            f"attendance_{target_start}_{target_end}",
+            request.url.path.endswith(".pdf"),
         )
 
     # =========================================================================
@@ -10840,8 +10865,10 @@ def create_app() -> FastAPI:
             },
         }
 
+    @app.get("/admin/reports/attendance.pdf")
     @app.get("/admin/reports/attendance.xlsx")
-    def export_attendance_xlsx(
+    def export_daily_attendance_report(
+        request: Request,
         report_date: date,
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
@@ -10868,13 +10895,12 @@ def create_app() -> FastAPI:
             )
             for record, employee in query.order_by(models.User.full_name).all()
         ]
-        return _xlsx_download(
-            build_table_xlsx(
-                "Attendance",
-                ("Employee ID", "Name", "Date", "Status", "Punch in", "Punch out", "Net working minutes"),
-                export_rows,
-            ),
-            f"attendance-{report_date.isoformat()}.xlsx",
+        return _table_download(
+            "Daily Attendance Report",
+            ("Employee ID", "Name", "Date", "Status", "Punch in", "Punch out", "Net working minutes"),
+            export_rows,
+            f"attendance-{report_date.isoformat()}",
+            request.url.path.endswith(".pdf"),
         )
 
     # =========================================================================
@@ -11940,8 +11966,10 @@ def create_app() -> FastAPI:
             "settled_at": settlement.settled_at.isoformat(),
         }
 
+    @app.get("/admin/reports/honorarium/export.pdf")
     @app.get("/admin/reports/honorarium/export.xlsx")
-    def export_honorarium_xlsx(
+    def export_honorarium_report(
+        request: Request,
         date_from: date | None = None,
         date_to: date | None = None,
         department_id: int | None = None,
@@ -11996,9 +12024,12 @@ def create_app() -> FastAPI:
             ]
             for item in report_data["items"]
         ]
-        return _xlsx_download(
-            build_table_xlsx("Honorarium", headers, export_rows),
-            f"honorarium-{p_start}-to-{p_end}.xlsx",
+        return _table_download(
+            "Honorarium Report",
+            headers,
+            export_rows,
+            f"honorarium-{p_start}-to-{p_end}",
+            request.url.path.endswith(".pdf"),
         )
 
     # --- ATTENDANCE & PAYROLL AUDIT REPORT ENDPOINTS ---
@@ -12242,8 +12273,10 @@ def create_app() -> FastAPI:
         db.commit()
         return {"status": "success", "updated_count": updated_count, "action": new_status}
 
+    @app.get("/admin/reports/attendance-audit/export.pdf")
     @app.get("/admin/reports/attendance-audit/export.xlsx")
-    def export_attendance_audit_xlsx(
+    def export_attendance_audit_report(
+        request: Request,
         date_from: date | None = None,
         date_to: date | None = None,
         department_id: int | None = None,
@@ -12313,9 +12346,12 @@ def create_app() -> FastAPI:
 
         p_start = data["period"]["date_from"]
         p_end = data["period"]["date_to"]
-        return _xlsx_download(
-            build_table_xlsx("Attendance Audit", headers, export_rows),
-            f"attendance-audit-payroll-{p_start}-to-{p_end}.xlsx",
+        return _table_download(
+            "Attendance & Payroll Audit",
+            headers,
+            export_rows,
+            f"attendance-audit-payroll-{p_start}-to-{p_end}",
+            request.url.path.endswith(".pdf"),
         )
 
     # =========================================================================
@@ -14375,8 +14411,10 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="The Excel sheet contains no faculty records.")
         return {"rows": rows, "count": len(rows)}
 
+    @app.get("/admin/export/{dataset}.pdf")
     @app.get("/admin/export/{dataset}.xlsx")
-    def export_dataset_xlsx(
+    def export_dataset_report(
+        request: Request,
         dataset: str,
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.COLLEGE_ADMIN)),
         db: Session = Depends(get_db),
@@ -14457,9 +14495,13 @@ def create_app() -> FastAPI:
                 detail=f"Unknown export dataset '{dataset}'. Valid choices: faculty, attendance, audit_logs.",
             )
 
-        content = build_table_xlsx(f"{dataset_label[:31]}", headers, rows)
-        filename = f"{dataset_label}_{date.today().isoformat()}.xlsx"
-        return _xlsx_download(content, filename)
+        return _table_download(
+            dataset_label.replace("_", " ").title(),
+            headers,
+            rows,
+            f"{dataset_label}_{date.today().isoformat()}",
+            request.url.path.endswith(".pdf"),
+        )
 
     return app
 
