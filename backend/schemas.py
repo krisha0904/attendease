@@ -1,6 +1,5 @@
 from pydantic import BaseModel
-from typing import List, Optional
-from datetime import datetime
+from typing import Optional
 
 class LoginRequest(BaseModel):
     email: str
@@ -80,18 +79,3 @@ class EventResponse(BaseModel):
     class Config:
         from_attributes = True
 
-class LeaveRequestCreate(BaseModel):
-    user_id: int
-    start_date: datetime
-    end_date: datetime
-    reason: str
-    leave_type: str # Sick, Casual, etc.
-
-class LeaveStatusUpdate(BaseModel):
-    status: str
-
-class LeaveResponse(LeaveRequestCreate):
-    id: int
-    status: str # Pending, Approved, Rejected
-    class Config:
-        from_attributes = True

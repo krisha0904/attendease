@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -49,9 +50,10 @@ else:
         DATABASE_URL = normalized_url
         engine = candidate_engine
         print("Database: Connected to Primary MySQL database.")
-    except Exception as e:
-        print(f"Notice: Primary database ({DATABASE_URL}) unreachable: {e}. Falling back to SQLite ({DEFAULT_SQLITE_URL}).")
-        engine = create_engine(DEFAULT_SQLITE_URL, connect_args={"check_same_thread": False}, pool_pre_ping=True)
+    except SQLAlchemyError as exc:
+        raise RuntimeError(
+            f"Configured database connection failed ({type(exc).__name__}); refusing to use local SQLite."
+        ) from None
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()

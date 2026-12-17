@@ -1,21 +1,46 @@
 import datetime
+import importlib.util
 import secrets
+from pathlib import Path
+
 import pytest
+import numpy as np
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 import main
 import models
+import face_service
+import rotate_biometric_key
 from database import Base, get_db
-from password_service import hash_password
+from password_service import hash_password, verify_password
+
+
+_PASSWORD_MIGRATION_PATH = (
+    Path(__file__).parent
+    / "migrations"
+    / "versions"
+    / "7e4c91b3a206_remove_shared_faculty_password.py"
+)
+_PASSWORD_MIGRATION_SPEC = importlib.util.spec_from_file_location(
+    "remove_shared_faculty_password",
+    _PASSWORD_MIGRATION_PATH,
+)
+assert _PASSWORD_MIGRATION_SPEC and _PASSWORD_MIGRATION_SPEC.loader
+_PASSWORD_MIGRATION = importlib.util.module_from_spec(_PASSWORD_MIGRATION_SPEC)
+_PASSWORD_MIGRATION_SPEC.loader.exec_module(_PASSWORD_MIGRATION)
 
 
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-with-at-least-32-characters")
-    monkeypatch.setenv("BIOMETRIC_ENCRYPTION_KEY", "uY_R1W1qQ43u-Xh4r-yNf4r1mZ0lVfA_R9FvV_D7m-k=")
+    monkeypatch.setenv("BIOMETRIC_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    monkeypatch.delenv("BIOMETRIC_ENCRYPTION_KEY_PREVIOUS", raising=False)
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -115,6 +140,223 @@ def _seed_punch_fixture(db, now_dt: datetime.datetime):
     db.add(sess)
     db.commit()
     return faculty.id, lecture.id, main._make_access_token(faculty, sess.id)
+
+
+def test_leave_module_routes_are_not_registered(client):
+    test_client, _, _ = client
+    route_paths = {route.path for route in test_client.app.routes}
+
+    assert not any(
+        path.startswith(("/leave", "/leaves", "/admin/leave"))
+        for path in route_paths
+    )
+
+
+def test_biometric_encryption_requires_an_active_key(monkeypatch):
+    monkeypatch.delenv("BIOMETRIC_ENCRYPTION_KEY", raising=False)
+    monkeypatch.delenv("BIOMETRIC_ENCRYPTION_KEY_PREVIOUS", raising=False)
+
+    with pytest.raises(face_service.FaceServiceUnavailable, match="must be configured"):
+        face_service.encrypt_embedding(np.ones(128, dtype=np.float32))
+
+
+def test_biometric_decryption_supports_previous_key_during_rotation(monkeypatch):
+    previous_key = Fernet.generate_key()
+    monkeypatch.setenv("BIOMETRIC_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    monkeypatch.setenv("BIOMETRIC_ENCRYPTION_KEY_PREVIOUS", previous_key.decode("ascii"))
+    embedding = np.linspace(0, 1, 128, dtype=np.float32)
+    encrypted = Fernet(previous_key).encrypt(embedding.tobytes()).decode("ascii")
+
+    np.testing.assert_array_equal(face_service.decrypt_embedding(encrypted), embedding)
+
+
+def test_biometric_rotation_tool_reencrypts_templates(client, monkeypatch):
+    _, test_sessions, _ = client
+    old_key = Fernet.generate_key()
+    active_key = Fernet.generate_key()
+    monkeypatch.setenv("BIOMETRIC_ENCRYPTION_KEY", active_key.decode("ascii"))
+    monkeypatch.setenv("BIOMETRIC_ENCRYPTION_KEY_PREVIOUS", old_key.decode("ascii"))
+    embedding = np.linspace(0, 1, 128, dtype=np.float32)
+
+    with test_sessions() as db:
+        faculty_id, _, _ = _seed_punch_fixture(db, datetime.datetime(2026, 12, 14, 9, 5))
+        template = models.BiometricTemplate(
+            user_id=faculty_id,
+            college_id=db.query(models.User).filter(models.User.id == faculty_id).one().college_id,
+            face_embedding=Fernet(old_key).encrypt(embedding.tobytes()).decode("ascii"),
+        )
+        db.add(template)
+        db.commit()
+        template_id = template.id
+
+    monkeypatch.setattr(rotate_biometric_key, "SessionLocal", test_sessions)
+    assert rotate_biometric_key.rotate_templates() == 1
+
+    with test_sessions() as db:
+        template = db.query(models.BiometricTemplate).filter(models.BiometricTemplate.id == template_id).one()
+        assert Fernet(active_key).decrypt(template.face_embedding.encode("ascii")) == embedding.tobytes()
+        np.testing.assert_array_equal(face_service.decrypt_embedding(template.face_embedding), embedding)
+
+
+def test_passwordless_faculty_can_set_password_after_otp_login(client):
+    test_client, test_sessions, _ = client
+    now_dt = datetime.datetime(2026, 12, 14, 9, 5)
+    new_password = "A-secure-first-password-123"
+
+    with test_sessions() as db:
+        faculty_id, _, token = _seed_punch_fixture(db, now_dt)
+        faculty = db.query(models.User).filter(models.User.id == faculty_id).one()
+        faculty.password_hash = None
+        db.commit()
+
+    response = test_client.post(
+        "/auth/password/change",
+        json={"current_password": "", "new_password": new_password},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+
+    with test_sessions() as db:
+        faculty = db.query(models.User).filter(models.User.id == faculty_id).one()
+        assert verify_password(new_password, faculty.password_hash)
+
+
+def test_plaintext_password_hashes_are_rejected():
+    assert not verify_password("Plaintext-password-123", "Plaintext-password-123")
+
+
+def test_cors_does_not_trust_unconfigured_vercel_subdomains(client):
+    test_client, _, _ = client
+    response = test_client.options(
+        "/auth/me",
+        headers={
+            "Origin": "https://untrusted-project.vercel.app",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_bulk_import_creates_passwordless_faculty_accounts(client):
+    test_client, test_sessions, monkeypatch = client
+    now_dt = datetime.datetime(2026, 12, 14, 9, 5)
+
+    with test_sessions() as db:
+        faculty_id, _, _ = _seed_punch_fixture(db, now_dt)
+        faculty = db.query(models.User).filter(models.User.id == faculty_id).one()
+        admin = models.User(
+            college_id=faculty.college_id,
+            department_id=faculty.department_id,
+            employee_id="ADM-IMPORT",
+            full_name="Import Admin",
+            email="import_admin@attendease.edu",
+            username="import_admin",
+            password_hash=hash_password("Admin-secure-password-123"),
+            role=models.UserRole.SUPER_ADMIN,
+            is_active=True,
+        )
+        db.add(admin)
+        db.flush()
+        session = models.UserSession(
+            user_id=admin.id,
+            refresh_token_hash=secrets.token_urlsafe(48),
+            is_active=True,
+            expires_at=main._utcnow() + datetime.timedelta(days=1),
+            last_used=now_dt,
+        )
+        db.add(session)
+        db.commit()
+        headers = {
+            "Authorization": f"Bearer {main._make_access_token(admin, session.id)}"
+        }
+
+    response = test_client.post(
+        "/admin/import/faculty",
+        json={"rows": [{"full_name": "Imported Faculty", "email": "imported@attendease.edu"}]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    with test_sessions() as db:
+        imported = db.query(models.User).filter(models.User.email == "imported@attendease.edu").one()
+        assert imported.password_hash is None
+
+    default_password_login = test_client.post(
+        "/auth/login",
+        json={"email": "imported@attendease.edu", "password": "Faculty@123"},
+    )
+    assert default_password_login.status_code == 401
+
+    sent_codes = []
+    monkeypatch.setattr(
+        main,
+        "_send_otp_email",
+        lambda recipient, otp, validity_minutes=5: sent_codes.append(otp),
+    )
+    otp_request = test_client.post(
+        "/auth/otp/request",
+        json={"email": "imported@attendease.edu"},
+    )
+    assert otp_request.status_code == 202, otp_request.text
+    assert len(sent_codes) == 1
+
+    login = test_client.post(
+        "/auth/otp/verify",
+        json={"email": "imported@attendease.edu", "otp": sent_codes[0]},
+    )
+    assert login.status_code == 200, login.text
+    access_token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {access_token}"}
+    profile = test_client.get("/auth/me", headers=headers)
+    assert profile.status_code == 200, profile.text
+
+    set_password = test_client.post(
+        "/auth/password/change",
+        json={"current_password": "", "new_password": "Imported-faculty-password-123"},
+        headers=headers,
+    )
+    assert set_password.status_code == 200, set_password.text
+    password_login = test_client.post(
+        "/auth/login",
+        json={
+            "email": "imported@attendease.edu",
+            "password": "Imported-faculty-password-123",
+        },
+    )
+    assert password_login.status_code == 200, password_login.text
+
+
+def test_migration_clears_legacy_shared_password_and_preserves_other_hashes():
+    engine = create_engine("sqlite://")
+    legacy_hash = hash_password("Faculty@123")
+    personal_password = "A-personal-password-123"
+
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, password_hash VARCHAR(255))"))
+        connection.execute(text("CREATE TABLE admin_users (user_id INTEGER PRIMARY KEY, password_hash VARCHAR(255))"))
+        connection.execute(
+            text("INSERT INTO users (id, password_hash) VALUES (1, :legacy), (2, :personal)"),
+            {"legacy": legacy_hash, "personal": personal_password},
+        )
+        connection.execute(
+            text("INSERT INTO admin_users (user_id, password_hash) VALUES (1, :plaintext)"),
+            {"plaintext": "Legacy-admin-password-123"},
+        )
+        with Operations.context(MigrationContext.configure(connection)):
+            _PASSWORD_MIGRATION.upgrade()
+
+        rows = connection.execute(
+            text("SELECT id, password_hash FROM users ORDER BY id")
+        ).all()
+        assert rows[0].password_hash is None
+        assert verify_password(personal_password, rows[1].password_hash)
+        admin_hash = connection.execute(
+            text("SELECT password_hash FROM admin_users WHERE user_id = 1")
+        ).scalar_one()
+        assert verify_password("Legacy-admin-password-123", admin_hash)
+
+    engine.dispose()
 
 
 def test_two_step_face_and_location_verification_for_lecture_and_workday(client):

@@ -28,7 +28,6 @@ interface AdminViewProps {
     dashboard?: React.ReactNode
     timetable?: React.ReactNode
     attendance?: React.ReactNode
-    leave?: React.ReactNode
     approvals?: React.ReactNode
     reports?: React.ReactNode
     people?: React.ReactNode

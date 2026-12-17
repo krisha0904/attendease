@@ -51,7 +51,6 @@ interface DashboardData {
     today_scheduled_lectures: number
     completed_lectures: number
     cancelled_lectures: number
-    pending_leave_requests: number
     pending_availability_requests: number
     pending_biometric_enrollments: number
     pending_additional_lectures?: number

@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import os
 import threading
 from pathlib import Path
@@ -14,6 +15,9 @@ _model_lock = threading.Lock()
 _inference_lock = threading.Lock()
 _detector = None
 _recognizer = None
+_RETIRED_BIOMETRIC_KEY_FINGERPRINTS = {
+    "63ca0bfc97384d03ce205066e91a7168cf124f97356502362b9cf3d450480f07",
+}
 
 
 class FaceCaptureError(ValueError):
@@ -111,14 +115,29 @@ def embedding_from_base64(image_data: str) -> np.ndarray:
     return feature / norm
 
 
-def _fernet() -> Fernet:
-    key = os.getenv("BIOMETRIC_ENCRYPTION_KEY", "uY_R1W1qQ43u-Xh4r-yNf4r1mZ0lVfA_R9FvV_D7m-k=")
+def _fernet_from_env(name: str) -> Fernet | None:
+    key = os.getenv(name, "").strip()
     if not key:
-        key = "uY_R1W1qQ43u-Xh4r-yNf4r1mZ0lVfA_R9FvV_D7m-k="
+        return None
     try:
-        return Fernet(key.encode("ascii"))
-    except (ValueError, TypeError) as exc:
-        raise FaceServiceUnavailable("BIOMETRIC_ENCRYPTION_KEY is invalid.") from exc
+        key_bytes = key.encode("ascii")
+        if (
+            name == "BIOMETRIC_ENCRYPTION_KEY"
+            and hashlib.sha256(key_bytes).hexdigest() in _RETIRED_BIOMETRIC_KEY_FINGERPRINTS
+        ):
+            raise FaceServiceUnavailable(
+                "BIOMETRIC_ENCRYPTION_KEY is a known legacy key; configure a new key."
+            )
+        return Fernet(key_bytes)
+    except (ValueError, TypeError, UnicodeEncodeError) as exc:
+        raise FaceServiceUnavailable(f"{name} is invalid.") from exc
+
+
+def _fernet() -> Fernet:
+    fernet = _fernet_from_env("BIOMETRIC_ENCRYPTION_KEY")
+    if fernet is None:
+        raise FaceServiceUnavailable("BIOMETRIC_ENCRYPTION_KEY must be configured.")
+    return fernet
 
 
 def encrypt_embedding(embedding: np.ndarray) -> str:
@@ -130,7 +149,20 @@ def encrypt_embedding(embedding: np.ndarray) -> str:
 
 def decrypt_embedding(encrypted_embedding: str) -> np.ndarray:
     try:
-        vector = np.frombuffer(_fernet().decrypt(encrypted_embedding.encode("ascii")), dtype=np.float32)
+        token = encrypted_embedding.encode("ascii")
+        decryptors = [_fernet()]
+        previous = _fernet_from_env("BIOMETRIC_ENCRYPTION_KEY_PREVIOUS")
+        if previous is not None:
+            decryptors.append(previous)
+        for decryptor in decryptors:
+            try:
+                decrypted = decryptor.decrypt(token)
+                break
+            except InvalidToken:
+                continue
+        else:
+            raise FaceServiceUnavailable("The stored biometric template cannot be decrypted.")
+        vector = np.frombuffer(decrypted, dtype=np.float32)
     except (InvalidToken, ValueError, UnicodeEncodeError) as exc:
         raise FaceServiceUnavailable("The stored biometric template cannot be decrypted.") from exc
     if vector.shape != (128,) or not np.isfinite(vector).all():

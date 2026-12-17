@@ -458,18 +458,18 @@ function Login({ portal, onLogin }: { portal: Portal; onLogin: (user: User) => v
       <div className="login-art">
         <div className="brand brand-light"><span className="brand-mark"><Activity size={21} /></span> AttendEase</div>
         <div className="login-art-copy">
-          <div className="eyebrow">{portal === 'admin' ? 'ADMINISTRATOR PORTAL' : 'STAFF & FACULTY PORTAL'}</div>
+          <div className="eyebrow">{portal === 'admin' ? 'ADMINISTRATOR PORTAL' : 'VISITING FACULTY PORTAL'}</div>
           <h1>{portal === 'admin' ? <>Manage your<br />college workspace.</> : <>Every day,<br />accounted for.</>}</h1>
-          <p>{portal === 'admin' ? 'Approvals, reports, staff, and college setup in one place.' : 'Attendance, timetable, and leave for your college team.'}</p>
+          <p>{portal === 'admin' ? 'Approvals, reports, staff, and college setup in one place.' : 'Attendance, timetable, and faculty tools in one place.'}</p>
         </div>
-        <div className="login-art-note"><ShieldCheck size={17} />{portal === 'admin' ? 'Authorized administrators only' : 'New staff can register with their College ID'}</div>
+        {portal === 'admin' && <div className="login-art-note"><ShieldCheck size={17} />Authorized administrators only</div>}
         <div className="art-shape art-shape-one" />
         <div className="art-shape art-shape-two" />
       </div>
       <section className="login-card">
         <div className="mobile-brand brand"><span className="brand-mark"><Activity size={20} /></span> AttendEase</div>
         <div className="eyebrow">{mode === 'login' ? (portal === 'admin' ? 'ADMIN SIGN-IN' : 'USER SIGN-IN') : isVerifying ? (isVerifyingLogin ? 'EMAIL SIGN-IN' : 'EMAIL VERIFICATION') : 'GET STARTED'}</div>
-        <h2>{mode === 'login' ? (portal === 'admin' ? 'Admin portal sign in' : 'User portal sign in') : isVerifying ? (isVerifyingLogin ? 'Check your email' : 'Verify your email') : 'Create your account'}</h2>
+        <h2>{mode === 'login' ? (portal === 'admin' ? 'Admin portal sign in' : 'Visiting faculty portal sign in') : isVerifying ? (isVerifyingLogin ? 'Check your email' : 'Verify your email') : 'Create your account'}</h2>
         <p className="muted">{mode === 'login' ? (portal === 'admin' ? 'Enter your unique admin username and password. Your account is linked to your college.' : 'Enter your registered college email to receive a secure user sign-in code.') : isVerifying ? `Enter the six-digit code sent to ${email}.` : 'Join your existing college with the College ID provided by your administrator.'}</p>
         {message && <div className="notice notice-success"><Check size={16} />{message}</div>}
         <form onSubmit={(event) => void (mode === 'login' ? (portal === 'admin' ? signInAdmin(event) : requestSignInCode(event)) : isVerifyingLogin ? verifySignInCode(event) : mode === 'register' ? register(event) : verifyEmail(event))} className="form-stack">
@@ -575,13 +575,12 @@ function Dasboard({ user, navigate }: { user: User; navigate: (page: string) => 
 
   return (
     <div className="page-content">
-      <PageHeading eyebrow={dateLabel} title={`Good day, ${user.full_name.split(' ')[0]}`} description={manager ? 'Here’s what’s happening across your department today.' : 'Your attendance and leave, all in one place.'} />
+      <PageHeading eyebrow={dateLabel} title={`Good day, ${user.full_name.split(' ')[0]}`} description={manager ? 'Here’s what’s happening across your department today.' : 'Your attendance and shift activity, all in one place.'} />
       {loadError && <ErrorBanner message={loadError} />}
       {loading ? <Loading /> : manager ? (
         <div className="metric-grid">
           <MetricCard label="Active employees" value={String(summary?.active_employees ?? 0)} note="In your scope" icon={Users} />
           <MetricCard label="Attendance records" value={String(summary?.attendance_record_count ?? 0)} note="Recorded today" icon={Clock3} />
-          <MetricCard label="Leave approvals" value={String(summary?.pending_leave_applications ?? 0)} note="Waiting for review" icon={CalendarDays} />
           <MetricCard label="Present today" value={String((summary?.status_counts as Record<string, number> | undefined)?.present ?? 0)} note="Checked in today" icon={Check} />
           <section className="panel wide-panel">
             <div className="panel-heading"><div><h3>Today at a glance</h3><p className="muted">Attendance by current status</p></div><button className="button button-secondary" onClick={() => navigate('reports')}>View report <ChevronRight size={15} /></button></div>
@@ -1286,20 +1285,6 @@ export function EnrollmentPage({ user, onUserUpdate, onComplete }: { user: User;
   )
 }
 
-type LeaveType = { id: number; name: string; code: string; max_days_per_year: number; requires_document: boolean }
-type LeaveApplication = {
-  id: number
-  employee: { id: number; name: string; employee_id: string }
-  leave_type: { id: number; name: string }
-  start_date: string
-  end_date: string
-  total_days: number
-  reason: string
-  status: string
-  review_remarks: string | null
-  created_at: string
-}
-
 export function AttendanceTrackerPage({ user }: { user: User }) {
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().getMonth())
   const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear())
@@ -1308,28 +1293,20 @@ export function AttendanceTrackerPage({ user }: { user: User }) {
   const monthStart = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-01`
   const monthEnd = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(new Date(selectedYear, selectedMonth + 1, 0).getDate()).padStart(2, '0')}`
   const { data, error, loading } = useReloadable(async () => {
-    const [attendanceResponse, leaveResponse, calendarResponse] = await Promise.all([
+    const [attendanceResponse, calendarResponse] = await Promise.all([
       api.get<Attendance[]>('/attendance/mine', { params: { start_date: monthStart, end_date: monthEnd } }),
-      api.get<LeaveApplication[]>('/leave/applications'),
       api.get<LectureCalendarDay[]>('/lecture-attendance/calendar', { params: { start_date: monthStart, end_date: monthEnd } }),
     ])
     return {
       attendance: attendanceResponse.data,
-      applications: leaveResponse.data,
       lectureCalendar: calendarResponse.data,
     }
   }, `attendance-tracker:${user.id}:${monthStart}`)
   const attendance = data?.attendance || []
-  const applications = (data?.applications || []).filter(
-    (item) => item.start_date <= monthEnd && item.end_date >= monthStart,
-  )
   const punchedInDays = attendance.filter((item) => item.punch_in_time).length
-  const approvedLeaves = applications.filter((item) => item.status === 'approved').length
   const lateArrivals = attendance.filter((item) => item.is_late).length
   const earlyDepartures = attendance.filter((item) => item.is_early_departure).length
   const halfDays = attendance.filter((item) => item.status === 'half_day').length
-  const pendingLeaves = applications.filter((item) => item.status === 'pending').length
-  const rejectedLeaves = applications.filter((item) => item.status === 'rejected').length
   const workedMinutes = attendance.reduce((total, item) => total + item.net_working_minutes, 0)
   const overtimeMinutes = attendance.reduce((total, item) => total + item.overtime_minutes, 0)
   const currentMonth = new Date(selectedYear, selectedMonth, 1)
@@ -1347,7 +1324,7 @@ export function AttendanceTrackerPage({ user }: { user: User }) {
 
   return (
     <div className="page-content attendance-tracker-page">
-      <PageHeading eyebrow="PERSONAL ATTENDANCE" title="Attendance tracker" description="Review your workday attendance, leave requests, and monthly activity." />
+      <PageHeading eyebrow="PERSONAL ATTENDANCE" title="Attendance tracker" description="Review your workday attendance and monthly activity." />
       {error && <ErrorBanner message={error} />}
       <div className="attendance-tracker-filters">
         <label>Month<select value={selectedMonth} onChange={(event) => setSelectedMonth(Number(event.target.value))}>
@@ -1368,7 +1345,6 @@ export function AttendanceTrackerPage({ user }: { user: User }) {
             </div>
             <div className="attendance-tracker-kpis">
               <article><span className="tracker-kpi-icon tracker-icon-blue"><CalendarDays size={18} /></span><strong>{displayCount(punchedInDays)}</strong><small>Punched-in days</small></article>
-              <article><span className="tracker-kpi-icon tracker-icon-green"><Check size={18} /></span><strong>{displayCount(approvedLeaves)}</strong><small>Approved leave requests</small></article>
               <article><span className="tracker-kpi-icon tracker-icon-orange"><Clock3 size={18} /></span><strong>{displayCount(lateArrivals)}</strong><small>Late arrivals</small></article>
               <article><span className="tracker-kpi-icon tracker-icon-gray"><LogOut size={18} /></span><strong>{displayCount(earlyDepartures)}</strong><small>Early departures</small></article>
             </div>
@@ -1380,8 +1356,6 @@ export function AttendanceTrackerPage({ user }: { user: User }) {
           <div className="attendance-tracker-metrics">
             <article className="tracker-metric-card tracker-metric-purple"><strong>{displayCount(halfDays)}</strong><span>Half days</span><Clock3 size={21} /></article>
             <article className="tracker-metric-card tracker-metric-blue"><strong>{data ? duration(overtimeMinutes) : '—'}</strong><span>Extra working hours</span><Activity size={21} /></article>
-            <article className="tracker-metric-card tracker-metric-orange"><strong>{displayCount(pendingLeaves)}</strong><span>Pending leave requests</span><CalendarDays size={21} /></article>
-            <article className="tracker-metric-card tracker-metric-red"><strong>{displayCount(rejectedLeaves)}</strong><span>Rejected leave requests</span><X size={21} /></article>
           </div>
 
           {showDetails && <section className="panel attendance-tracker-details">
@@ -1424,64 +1398,6 @@ export function AttendanceTrackerPage({ user }: { user: User }) {
           </div>
         </section>
       </div>
-    </div>
-  )
-}
-
-function LeavePage({ user }: { user: User }) {
-  const [typeId, setTypeId] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
-  const manager = isManager(user.role)
-
-  const { data: leaveData, error: loadError, reload } = useReloadable(async () => {
-    const [typeResponse, applicationResponse] = await Promise.all([
-      api.get<LeaveType[]>('/leave/types'),
-      api.get<LeaveApplication[]>('/leave/applications'),
-    ])
-    return { types: typeResponse.data, applications: applicationResponse.data }
-  }, 'leave')
-  const types = leaveData?.types || []
-  const applications = leaveData?.applications || []
-  const shownError = error || loadError
-
-  async function submit(event: FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    setMessage('')
-    try {
-      await api.post('/leave/applications', { leave_type_id: Number(typeId), start_date: startDate, end_date: endDate, reason })
-      setMessage('Your leave application was submitted.')
-      setReason('')
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function cancel(id: number) {
-    setError('')
-    try {
-      await api.post(`/leave/applications/${id}/cancel`)
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    }
-  }
-
-  return (
-    <div className="page-content">
-      <PageHeading eyebrow="LEAVE MANAGEMENT" title={manager ? 'Leave requests' : 'Your leave'} description={manager ? 'Review and track leave applications in your scope.' : 'Submit a request and follow its status.'} />
-      {shownError && <ErrorBanner message={shownError} />}{message && <div className="notice notice-success"><Check size={17} />{message}</div>}
-      {!manager && <section className="panel"><div className="panel-heading"><div><h3>New leave request</h3><p className="muted">Working days exclude weekends and college holidays.</p></div></div><form onSubmit={(event) => void submit(event)} className="form-grid"><label>Leave type<select value={typeId} onChange={(event) => setTypeId(event.target.value)} required><option value="" disabled>Select leave type</option>{types.map((item) => <option key={item.id} value={item.id}>{item.name} · up to {item.max_days_per_year} days/year</option>)}</select></label><label>Start date<input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required /></label><label>End date<input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} required /></label><label className="full-field">Reason<textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} required maxLength={4000} placeholder="Add a brief reason for your request" /></label><div className="full-field"><button className="button button-primary" disabled={busy || !types.length}>{busy ? 'Submitting…' : 'Submit application'} <ChevronRight size={16} /></button></div></form>{types.some((item) => item.requires_document) && <p className="muted small-copy">Some leave types need supporting documents; secure document upload is not yet available.</p>}</section>}
-      <section className="panel"><div className="panel-heading"><div><h3>Applications</h3><p className="muted">{applications.length} recent request{applications.length === 1 ? '' : 's'}</p></div></div>{applications.length ? <div className="table-scroll"><table><thead><tr>{manager && <th>Employee</th>}<th>Leave type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status</th><th /></tr></thead><tbody>{applications.map((item) => <tr key={item.id}>{manager && <td><strong>{item.employee.name}</strong><span className="table-subtext">{item.employee.employee_id}</span></td>}<td>{item.leave_type.name}</td><td>{item.start_date}{item.start_date !== item.end_date ? ` – ${item.end_date}` : ''}</td><td>{item.total_days}</td><td className="reason-cell">{item.reason}</td><td><StatusBadge status={item.status} /></td><td>{!manager && item.status === 'pending' && <button className="button button-link button-compact" onClick={() => void cancel(item.id)}>Cancel</button>}</td></tr>)}</tbody></table></div> : <div className="empty-state"><CalendarDays size={23} /><strong>No leave applications yet</strong><span>Your requests will show up here.</span></div>}</section>
     </div>
   )
 }
@@ -1844,31 +1760,10 @@ function ApprovalsPage() {
   const [busyId, setBusyId] = useState<number | null>(null)
   const [remarks, setRemarks] = useState<Record<number, string>>({})
 
-  const { data: approvalData, error: loadError, reload } = useReloadable(async () => {
-    const [leaveResponse, biometricResponse] = await Promise.all([
-      api.get<LeaveApplication[]>('/leave/applications'),
-      api.get<BiometricReviewEntry[]>('/admin/biometrics/pending'),
-    ])
-    return {
-      leaves: leaveResponse.data.filter((item) => item.status === 'pending'),
-      biometrics: biometricResponse.data,
-    }
-  }, 'approvals')
-  const leaves = approvalData?.leaves || []
+  const { data: approvalData, error: loadError, reload } = useReloadable(async () => ({
+    biometrics: await fetchJson<BiometricReviewEntry[]>('/admin/biometrics/pending'),
+  }), 'approvals')
   const biometrics = approvalData?.biometrics || []
-
-  async function reviewLeave(item: LeaveApplication, approved: boolean) {
-    setBusyId(item.id)
-    setError('')
-    try {
-      await api.post(`/leave/applications/${item.id}/review`, { approved })
-      await reload()
-    } catch (requestError) {
-      setError(errorMessage(requestError))
-    } finally {
-      setBusyId(null)
-    }
-  }
 
   async function reviewBiometric(item: BiometricReviewEntry, approved: boolean) {
     setBusyId(item.enrollment_id)
@@ -1891,7 +1786,6 @@ function ApprovalsPage() {
       <PageHeading eyebrow="REVIEW QUEUE" title="Approvals" description="Review requests for employees in your college or department." />
       {(error || loadError) && <ErrorBanner message={error || loadError} />}
       <section className="panel"><div className="panel-heading"><div><h3>Face enrollments <span className="count-pill">{biometrics.length}</span></h3><p className="muted">Approve enrollment before faculty can record face-verified attendance.</p></div><Fingerprint size={18} className="panel-icon" /></div>{biometrics.length ? <div className="review-list">{biometrics.map((item) => <article className="review-card" key={item.enrollment_id}><div className="review-main"><div className="avatar">{item.user.full_name.slice(0, 1)}</div><div><strong>{item.user.full_name}</strong><span className="table-subtext">{item.user.employee_id} · {item.user.email}</span><p className="muted">Submitted {new Date(item.created_at).toLocaleString()}</p></div></div><label>Review note<input value={remarks[item.enrollment_id] || ''} onChange={(event) => setRemarks({ ...remarks, [item.enrollment_id]: event.target.value })} maxLength={2000} placeholder="Optional note for the faculty member" /></label><div className="review-actions"><button className="button button-secondary" disabled={busyId === item.enrollment_id} onClick={() => void reviewBiometric(item, false)}>Reject</button><button className="button button-primary" disabled={busyId === item.enrollment_id} onClick={() => void reviewBiometric(item, true)}><Check size={15} />Approve</button></div></article>)}</div> : <EmptyState icon={Fingerprint} title="No face enrollments awaiting review" detail="Submitted enrollments will appear here." />}</section>
-      <section className="panel"><div className="panel-heading"><div><h3>Leave requests <span className="count-pill">{leaves.length}</span></h3><p className="muted">Pending review</p></div></div>{leaves.length ? <div className="review-list">{leaves.map((item) => <article className="review-card" key={item.id}><div className="review-main"><div className="avatar">{item.employee.name.slice(0, 1)}</div><div><strong>{item.employee.name}</strong><span className="table-subtext">{item.employee.employee_id} · {item.leave_type.name}</span><p>{item.start_date}{item.start_date !== item.end_date ? ` – ${item.end_date}` : ''} · {item.total_days} working day(s)</p><p className="muted">{item.reason}</p></div></div><div className="review-actions"><button className="button button-secondary" disabled={busyId === item.id} onClick={() => void reviewLeave(item, false)}>Decline</button><button className="button button-primary" disabled={busyId === item.id} onClick={() => void reviewLeave(item, true)}><Check size={15} />Approve</button></div></article>)}</div> : <EmptyState icon={CalendarDays} title="No leave requests awaiting review" detail="New requests will appear here." />}</section>
     </div>
   )
 }
@@ -2837,13 +2731,12 @@ function ProfilePage({
               </div>
               <form className="form-grid" onSubmit={(event) => void changePassword(event)}>
                 <label>
-                  Current password
+                  Current password (leave blank if you have not set one)
                   <input
                     type="password"
                     autoComplete="current-password"
                     value={currentPassword}
                     onChange={(event) => setCurrentPassword(event.target.value)}
-                    required
                   />
                 </label>
 
@@ -2852,12 +2745,12 @@ function ProfilePage({
                   <input
                     type="password"
                     autoComplete="new-password"
-                    minLength={8}
+                    minLength={12}
                     value={newPassword}
                     onChange={(event) => setNewPassword(event.target.value)}
                     required
                   />
-                  <span className="table-subtext">Use at least 8 characters with numbers and symbols.</span>
+                  <span className="table-subtext">Use at least 12 characters.</span>
                 </label>
 
                 <label className="full-field">
@@ -2865,7 +2758,7 @@ function ProfilePage({
                   <input
                     type="password"
                     autoComplete="new-password"
-                    minLength={8}
+                    minLength={12}
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
                     required
@@ -3387,7 +3280,6 @@ function App() {
               dashboard: <Dasboard user={user} navigate={selectPage} />,
               timetable: <TimetablePage user={user} />,
               attendance: <AttendancePage />,
-              leave: <LeavePage user={user} />,
               approvals: <ApprovalsPage />,
               reports: <ReportsPage user={user} />,
               people: <PeoplePage />,
@@ -3412,7 +3304,7 @@ function App() {
           <span className="brand-mark"><Activity size={19} /></span>
           <div className="user-brand-meta">
             <strong>AttendEase</strong>
-            <span>{requestedPortal === 'admin' ? 'ADMIN PORTAL' : 'FACULTY PORTAL'}</span>
+            <span>{requestedPortal === 'admin' ? 'ADMIN PORTAL' : 'VISITING FACULTY PORTAL'}</span>
           </div>
         </div>
         <div className="user-institution-card">
@@ -3479,7 +3371,6 @@ function App() {
         {(page === 'attendance' || page === 'attendance_tracker' || page === 'mark_attendance' || page === 'attendance_history') && <DailyAttendanceModule mode="user" user={user} />}
         {page === 'timesheet' && <TimesheetPage />}
         {(page === 'reports' || page === 'attendance_reports') && <ReportsPage user={user} />}
-        {page === 'leave' && <LeavePage user={user} />}
         {page === 'additional_lectures' && <AdditionalLecturesPage user={user} />}
         {page === 'enrollment' && <FacultyBiometricsPage user={user} onUserUpdate={setUser} onComplete={completeEnrollment} />}
         {page === 'directory' && <DirectoryPage />}
@@ -3488,7 +3379,7 @@ function App() {
         {![
           'dashboard', 'Dasboard ', 'timetable', 'attendance', 'attendance_tracker',
           'mark_attendance', 'attendance_history', 'timesheet', 'reports', 'attendance_reports',
-          'leave', 'additional_lectures',
+          'additional_lectures',
           'enrollment', 'directory', 'notifications', 'profile',
         ].includes(page) && <FacultyDashboardPage user={user} navigate={selectPage} />}
         <footer className="app-footer"><span>AttendEase · College attendance</span><span><ShieldCheck size={14} /> Secure session</span></footer>

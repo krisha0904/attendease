@@ -109,7 +109,7 @@ export function HolidayManagementPage() {
           <span className="admin-eyebrow">INSTITUTIONAL CALENDAR</span>
           <h1>Holiday & Recess Management</h1>
           <p className="admin-page-desc">
-            Maintain national public holidays, festival leaves, and campus recess dates where attendance calculations are paused.
+            Maintain national public holidays, festival breaks, and campus recess dates where attendance calculations are paused.
           </p>
         </div>
         <div className="admin-header-actions">

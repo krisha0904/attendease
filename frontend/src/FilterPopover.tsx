@@ -12,6 +12,7 @@ export interface FilterCategory {
   label: string
   options: FilterOption[]
   selected: string
+  defaultValue?: string
   onChange: (value: string) => void
 }
 
@@ -55,7 +56,7 @@ export function FilterPopover({ categories, onApply, onClearAll }: FilterPopover
   }, [open])
 
   const activeCategory = categories.find((c) => c.key === activeTab) || categories[0]
-  const activeCount = categories.filter((c) => c.selected && c.selected !== 'all').length
+  const activeCount = categories.filter((c) => c.selected && c.selected !== (c.defaultValue ?? 'all')).length
 
   const filteredOptions = (activeCategory?.options || []).filter((opt) =>
     opt.label.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||

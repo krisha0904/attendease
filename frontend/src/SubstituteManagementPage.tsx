@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
   AlertCircle,
-  AlertTriangle,
   Calendar,
   Check,
   CheckCircle2,
@@ -53,7 +52,6 @@ interface SubstituteKPIs {
   pending_acknowledgements: number
   active_substitutions: number
   declined_count: number
-  uncovered_leaves_count: number
 }
 
 interface CandidateFaculty {
@@ -98,7 +96,6 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
     pending_acknowledgements: 0,
     active_substitutions: 0,
     declined_count: 0,
-    uncovered_leaves_count: 0,
   })
   const [loading, setLoading] = useState(false)
   const [departments, setDepartments] = useState<LookupDepartment[]>([])
@@ -167,7 +164,6 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
           pending_acknowledgements: 0,
           active_substitutions: 0,
           declined_count: 0,
-          uncovered_leaves_count: 0,
         }
       )
     } catch (err) {
@@ -354,17 +350,6 @@ export const SubstituteManagementPage: React.FC<SubstituteManagementPageProps> =
             <span className="stat-label">Pending Acknowledgement</span>
             <span className="stat-value">{kpis.pending_acknowledgements}</span>
             <span className="stat-note" style={{ color: '#f59e0b' }}>Awaiting Faculty Response</span>
-          </div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-icon-wrapper" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>
-            <AlertTriangle size={22} />
-          </div>
-          <div className="stat-content">
-            <span className="stat-label">Uncovered Absences</span>
-            <span className="stat-value">{kpis.uncovered_leaves_count}</span>
-            <span className="stat-note" style={{ color: '#ef4444' }}>Lectures Needing Replacement</span>
           </div>
         </div>
 

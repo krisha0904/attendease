@@ -9,13 +9,13 @@ AttendEase is a college attendance web app for visiting faculty and staff. It us
 - Daily check-in, break start/end, and check-out; punch-in and punch-out require approved face enrollment and live face verification.
 - Separate lecture punch-in/out for recurring timetable entries and approved additional lectures, with live face verification.
 - A focused user dashboard with four daily lecture summary cards, weekly teaching-hour totals, a next-lecture card, today's schedule and per-lecture punch controls, and important notification pop-ups.
-- A personal monthly attendance tracker with workday totals, recorded late/early/half-day/overtime details, leave request status, and a lecture-aware calendar that distinguishes attended, missed, upcoming, and unscheduled days.
+- A personal monthly attendance tracker with workday totals, recorded late/early/half-day/overtime details, and a lecture-aware calendar that distinguishes attended, missed, upcoming, and unscheduled days.
 - Admin-managed weekly timetables and faculty/staff additional-lecture requests with department-scoped approval.
 - Each subject is assigned to one faculty member; that faculty can have separate Theory and Practical timetable sessions for the same subject.
 - Department-specific GPS geofences for attendance punch verification.
 - Visiting faculty and staff accounts, departments, and working shifts.
 - A searchable college faculty directory with email and phone links.
-- Leave requests, approvals, notifications, and daily attendance CSV reports.
+- Notifications and daily attendance CSV reports.
 - Role-based screens for faculty/staff, HODs, and the college administrator.
 
 Workday attendance and per-lecture attendance are recorded separately. Dashboard hours compare elapsed scheduled lecture time against lecture punch records; future class time is not counted as missed. Lecture punch-in opens 10 minutes before its scheduled start and closes 10 minutes after the start (configurable in Institution Settings); punch-out closes 15 minutes after the scheduled end. Approved additional lectures can also be punched. GPS punch verification checks the configured geofence for the faculty member's assigned department, not the college's campus boundary. Email delivery requires SMTP configuration. Face liveness runs locally with the bundled MiniFASNet ONNX models; the model has not been independently validated for this application's cameras or deployment and this college project is not production-hardened.
@@ -79,7 +79,11 @@ SMTP_PASSWORD=your-16-character-Google-App-Password
 SMTP_FROM=your-sender@gmail.com
 ```
 
-`SMTP_FROM` is the sender address recipients see in Gmail; if left blank, it uses `SMTP_USERNAME`. To create the SMTP password, enable 2-Step Verification on the sender's Google account, then generate an App Password in Google Account security settings. Use that app-specific password, not the normal Gmail password. Keep it private and only in `backend\.env`; never paste it into source code or chat. Login codes are sent to the registered address and should appear in that account's Gmail inbox on the phone (check Spam if they do not). For face enrollment and attendance, set `BIOMETRIC_ENCRYPTION_KEY`. Liveness inference uses bundled MiniFASNet models locally; no face images are sent to an external liveness service. An optional custom in-process provider can override it with `LIVENESS_PROVIDER`.
+`SMTP_FROM` is the sender address recipients see in Gmail; if left blank, it uses `SMTP_USERNAME`. To create the SMTP password, enable 2-Step Verification on the sender's Google account, then generate an App Password in Google Account security settings. Use that app-specific password, not the normal Gmail password. Keep it private and only in `backend\.env`; never paste it into source code or chat. Login codes are sent to the registered address and should appear in that account's Gmail inbox on the phone (check Spam if they do not). Generate a unique `BIOMETRIC_ENCRYPTION_KEY` with the Fernet command in `backend\.env.example`; the API will not use a built-in fallback. Liveness inference uses bundled MiniFASNet models locally; no face images are sent to an external liveness service. An optional custom in-process provider can override it with `LIVENESS_PROVIDER`.
+
+If upgrading from a version that used the built-in biometric key, back up the database first. Set a new random `BIOMETRIC_ENCRYPTION_KEY` and temporarily keep the old value in `BIOMETRIC_ENCRYPTION_KEY_PREVIOUS`. Deploy both values, then run `rotate_biometric_key.py --dry-run` followed by `rotate_biometric_key.py` against the intended database. Remove the previous key only after the rotation succeeds and verification works. Do not lose the previous key before rotation; without it, existing templates cannot be decrypted.
+
+For deployments, set `CORS_ORIGINS` to the exact frontend origin(s), comma-separated. The API no longer trusts every Vercel subdomain by default. Only configure `CORS_ORIGIN_REGEX` when a narrowly scoped pattern is required. Docker builds exclude `.env` files and local databases; inject secrets into the container through the deployment platform instead.
 
 The bundled anti-spoof models are from [Silent-Face-Anti-Spoofing ONNX](https://github.com/QingHeYang/Silent-Face-Anti-Spoofing-onnx), based on [MiniVision Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing), and are distributed under Apache-2.0. The license is in `backend\assets\face_models\MINIFASNET-APACHE-2.0-LICENSE.txt`. Validate performance with your camera, lighting, and users before relying on biometric decisions.
 
@@ -107,6 +111,8 @@ only from a trusted machine with the intended database configured; do not put
 database credentials or administrator passwords in source code or chat.
 
 Admin portal credentials are stored in the separate `admin_users` table and linked to the corresponding `users` account for role and college/department permissions. Admin usernames are unique across colleges. The bootstrap command creates the first Super Admin in both tables. Existing Super Admin and HOD accounts are linked or provisioned in `admin_users` during `alembic upgrade head`; existing admin credentials are preserved. Admins sign in at `/admin/login` without email OTP. When a Super Admin creates an admin account in **People & setup**, its username and initial password are stored in `admin_users`.
+
+Faculty added through bulk import use email OTP sign-in and do not receive a shared password. The next Alembic migration clears existing imported accounts that use the old shared password and hashes any legacy plaintext passwords. Affected faculty can sign in with OTP and set a personal password from **My Profile > Change Account Password**; leave the current-password field blank for this first setup.
 
 Start the API:
 

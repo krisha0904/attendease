@@ -93,7 +93,7 @@ class RegistrationOtpVerification(RegistrationOtpRequest):
 
 
 class PasswordChange(BaseModel):
-    current_password: str = Field(min_length=1, max_length=128)
+    current_password: str = Field(default="", max_length=128)
     new_password: str = Field(min_length=12, max_length=128)
 
 
@@ -707,62 +707,13 @@ class AssignShift(BaseModel):
     shift_id: int | None
 
 
-class LeaveApplicationCreate(BaseModel):
-    leave_type_id: int
-    start_date: date
-    end_date: date
-    reason: str = Field(min_length=1, max_length=4000)
-    document_url: str | None = None
-    faculty_id: int | None = None
-
-    @model_validator(mode="after")
-    def valid_range(self):
-        if self.end_date < self.start_date:
-            raise ValueError("Leave end date must be on or after the start date.")
-        if (self.end_date - self.start_date).days > 365:
-            raise ValueError("A leave request cannot exceed one year.")
-        return self
-
-
-class AdminLeaveCreate(BaseModel):
-    faculty_id: int
-    leave_type_id: int
-    start_date: date
-    end_date: date
-    reason: str = Field(min_length=1, max_length=4000)
-    document_url: str | None = None
-    status: str = Field(default="approved", pattern="^(approved|pending)$")
-    remarks: str | None = None
-
-    @model_validator(mode="after")
-    def valid_range(self):
-        if self.end_date < self.start_date:
-            raise ValueError("Leave end date must be on or after start date.")
-        if (self.end_date - self.start_date).days > 365:
-            raise ValueError("A leave request cannot exceed one year.")
-        return self
-
-
-class LeaveReviewRequest(BaseModel):
-    action: str = Field(pattern="^(approve|reject)$")
-    review_remarks: str | None = Field(default=None, max_length=2000)
-
-
-class LeaveTypeCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    code: str = Field(min_length=1, max_length=20)
-    max_days_per_year: int = Field(ge=0, le=366)
-    is_paid: bool = True
-    requires_document: bool = False
-
-
-class LeaveReview(BaseModel):
-    approved: bool
-    remarks: str | None = Field(default=None, max_length=2000)
-
-
 class BiometricRejection(BaseModel):
     reason: str = Field(min_length=2, max_length=1000)
+
+
+class BiometricReviewRequest(BaseModel):
+    approved: bool
+    remarks: str | None = Field(default=None, max_length=2000)
 
 
 class BiometricReEnrollment(BaseModel):
@@ -2212,41 +2163,12 @@ def _lecture_calendar_payload(
     return calendar
 
 
-def _count_leave_days(
-    db: Session,
-    college_id: int,
-    start_date: date,
-    end_date: date,
-) -> int:
-    holiday_dates = {
-        row[0]
-        for row in db.query(models.Holiday.date)
-        .filter(
-            models.Holiday.college_id == college_id,
-            models.Holiday.date >= start_date,
-            models.Holiday.date <= end_date,
-        )
-        .all()
-    }
-    count = 0
-    current = start_date
-    while current <= end_date:
-        if current.weekday() < 5 and current not in holiday_dates:
-            count += 1
-        current += timedelta(days=1)
-    return count
-
-
 def _user_can_review(admin: models.User, employee: models.User) -> bool:
     return admin.role == models.UserRole.SUPER_ADMIN or (
         admin.role == models.UserRole.HOD
         and employee.department_id is not None
         and employee.department_id == admin.department_id
     )
-
-
-def _pending_leave_count(db: Session, admin: models.User) -> int:
-    return 0
 
 
 def _pending_biometric_count(db: Session, admin: models.User) -> int:
@@ -2401,7 +2323,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
-        allow_origin_regex=os.getenv("CORS_ORIGIN_REGEX", r"^https://.*\.vercel\.app$"),
+        allow_origin_regex=os.getenv("CORS_ORIGIN_REGEX") or None,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
@@ -2795,10 +2717,13 @@ def create_app() -> FastAPI:
             .first()
         )
         current_password_hash = admin_account.password_hash if admin_account else user.password_hash
-        if not verify_password(payload.current_password, current_password_hash):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
-        if hmac.compare_digest(payload.current_password, payload.new_password):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose a new password different from your current password.")
+        if current_password_hash:
+            if not verify_password(payload.current_password, current_password_hash):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect.")
+            if hmac.compare_digest(payload.current_password, payload.new_password):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose a new password different from your current password.")
+        elif payload.current_password:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Leave the current password blank to set your first password.")
         new_password_hash = hash_password(payload.new_password)
         user.password_hash = new_password_hash
         if admin_account:
@@ -3870,7 +3795,7 @@ def create_app() -> FastAPI:
     @app.post("/admin/biometrics/{enrollment_id}/review")
     def review_biometric_enrollment(
         enrollment_id: int,
-        payload: LeaveReview,
+        payload: BiometricReviewRequest,
         request: Request,
         admin: models.User = Depends(require_roles(models.UserRole.SUPER_ADMIN, models.UserRole.HOD)),
         db: Session = Depends(get_db),
@@ -6237,7 +6162,6 @@ def create_app() -> FastAPI:
             "remaining_hours": remaining_hours,
             "teaching_days": len(teaching_dates),
             "conducted_days": len(attended_dates),
-            "approved_leaves": 0,
             "additional_sessions": additional_count,
             "scheduled_lectures": scheduled_count,
             "completed_lectures": completed_count,
@@ -10173,10 +10097,7 @@ def create_app() -> FastAPI:
             for r in att_records
         ]
 
-        # 6. Leave History (Leaves deprecated and removed)
-        leave_history = []
-
-        # 7. Availability Slots
+        # 6. Availability Slots
         avail_records = db.query(models.FacultyAvailability).filter(
             models.FacultyAvailability.faculty_id == faculty.id
         ).all()
@@ -10194,7 +10115,7 @@ def create_app() -> FastAPI:
             for av in avail_records
         ]
 
-        # 8. Face Registration Status
+        # 7. Face Registration Status
         biometric_logs = db.query(models.BiometricVerificationLog).filter(
             models.BiometricVerificationLog.user_id == faculty.id
         ).order_by(models.BiometricVerificationLog.created_at.desc()).limit(10).all()
@@ -10213,7 +10134,7 @@ def create_app() -> FastAPI:
             ]
         }
 
-        # 9. Workload Summary
+        # 8. Workload Summary
         total_assigned = len(lectures)
         completed_lectures = db.query(models.LectureAttendanceRecord).filter(
             models.LectureAttendanceRecord.user_id == faculty.id,
@@ -10230,7 +10151,7 @@ def create_app() -> FastAPI:
             "estimated_earnings": round(completed_lectures * rate_per_lecture, 2),
         }
 
-        # 10. Account Activity
+        # 9. Account Activity
         sessions = db.query(models.UserSession).filter(
             models.UserSession.user_id == faculty.id
         ).order_by(models.UserSession.created_at.desc()).limit(10).all()
@@ -10252,7 +10173,6 @@ def create_app() -> FastAPI:
             "assigned_subjects": assigned_subjects,
             "lecture_schedule": lecture_schedule,
             "attendance_history": attendance_history,
-            "leave_history": leave_history,
             "availability": availability,
             "face_registration": face_registration,
             "workload_summary": workload_summary,
@@ -10439,8 +10359,12 @@ def create_app() -> FastAPI:
         faculty_on_campus = sum(1 for r in today_records if r.punch_in_time is not None and r.punch_out_time is None and r.status != models.AttendanceStatus.ON_BREAK)
         late_arrivals = sum(1 for r in today_records if r.is_late)
 
-        # 3. Holiday check & Leaves deprecated
-        on_leave_faculty_ids = set()
+        # 3. Holiday check and recorded attendance statuses
+        on_leave_faculty_ids = {
+            record.user_id
+            for record in today_records
+            if record.status == models.AttendanceStatus.ON_LEAVE
+        }
         is_holiday_today = db.query(models.Holiday.id).filter(
             models.Holiday.college_id == admin.college_id,
             models.Holiday.date == today,
@@ -10507,8 +10431,6 @@ def create_app() -> FastAPI:
         absent_today = len(absent_faculty_ids)
 
         # 7. Pending Approvals
-        pending_leave_requests = 0
-
         pending_addl_q = db.query(models.AdditionalLectureRequest).filter(
             models.AdditionalLectureRequest.college_id == admin.college_id,
             models.AdditionalLectureRequest.status == "pending",
@@ -10806,7 +10728,6 @@ def create_app() -> FastAPI:
                 "today_scheduled_lectures": scheduled_lectures_today,
                 "completed_lectures": completed_lectures,
                 "cancelled_lectures": cancelled_lectures,
-                "pending_leave_requests": pending_leave_requests,
                 "pending_availability_requests": pending_availability_requests,
                 "pending_attendance_corrections": pending_attendance_corrections,
                 "pending_biometric_enrollments": pending_biometrics,
@@ -10883,60 +10804,7 @@ def create_app() -> FastAPI:
         )
 
     # =========================================================================
-    # PHASE 9: LEAVE MANAGEMENT ENDPOINTS
-    # =========================================================================
-
-    @app.get("/leave-types")
-    @app.get("/leave/types")
-    @app.get("/admin/leave-types")
-    def list_leave_types():
-        return []
-
-    @app.post("/admin/leave-types", status_code=status.HTTP_201_CREATED)
-    def create_leave_type():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    @app.get("/admin/leaves")
-    def list_admin_leaves():
-        return []
-
-    @app.get("/admin/leaves/{leave_id}/affected-lectures")
-    def get_admin_affected_lectures():
-        return []
-
-    @app.post("/admin/leaves", status_code=status.HTTP_201_CREATED)
-    def admin_create_leave():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    @app.post("/admin/leaves/{leave_id}/review")
-    def admin_review_leave():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    @app.post("/admin/leaves/{leave_id}/cancel")
-    @app.delete("/admin/leaves/{leave_id}")
-    def admin_cancel_leave():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    @app.post("/leaves", status_code=status.HTTP_201_CREATED)
-    @app.post("/leave/applications", status_code=status.HTTP_201_CREATED)
-    def submit_leave_application():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    @app.get("/leaves/mine")
-    @app.get("/leave/applications")
-    def list_my_leaves():
-        return []
-
-    @app.post("/leave/applications/{application_id}/review")
-    def legacy_review_leave():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    @app.post("/leave/applications/{application_id}/cancel")
-    def legacy_cancel_leave():
-        raise HTTPException(status_code=400, detail="Leave module has been removed.")
-
-    # =========================================================================
-    # PHASE 10: SUBSTITUTE FACULTY MANAGEMENT & REPLACEMENT WORKFLOWS
+    # PHASE 9: SUBSTITUTE FACULTY MANAGEMENT & REPLACEMENT WORKFLOWS
     # =========================================================================
 
     @app.get("/admin/substitutes")
@@ -11008,9 +10876,6 @@ def create_app() -> FastAPI:
         active_substitutions = sum(1 for s in all_subs if s.status in ("accepted", "assigned"))
         declined_count = sum(1 for s in all_subs if s.status == "declined")
 
-        # Uncovered lectures across leaves (leaves deprecated and removed)
-        uncovered_count = 0
-
         return {
             "items": [_substitute_assignment_payload(s) for s in rows],
             "kpis": {
@@ -11018,7 +10883,6 @@ def create_app() -> FastAPI:
                 "pending_acknowledgements": pending_acknowledgements,
                 "active_substitutions": active_substitutions,
                 "declined_count": declined_count,
-                "uncovered_leaves_count": uncovered_count,
             },
         }
 
@@ -11087,9 +10951,6 @@ def create_app() -> FastAPI:
                 st_disp = time_conflict.start_time.strftime('%H:%M') if hasattr(time_conflict.start_time, 'strftime') else str(time_conflict.start_time)[:5]
                 et_disp = time_conflict.end_time.strftime('%H:%M') if hasattr(time_conflict.end_time, 'strftime') else str(time_conflict.end_time)[:5]
                 conflict_reason = f"Schedule Conflict: Already teaching '{time_conflict.subject}' at {st_disp}-{et_disp}"
-
-            # 2. Leave Conflict (Leaves deprecated and removed)
-            on_leave = None
 
             # 3. Availability Blackout Window
             if is_eligible:
@@ -13054,19 +12915,21 @@ def create_app() -> FastAPI:
             )
             # Per-course single-subject rule: one visiting faculty can teach in multiple courses,
             # but within a single course they can only be assigned to one subject (Theory & Practical allowed).
-            existing_fac_assignments = (
-                db.query(models.Subject)
-                .join(
-                    models.FacultySubjectAssignment,
-                    models.FacultySubjectAssignment.subject_id == models.Subject.id,
+            existing_fac_assignments = []
+            if sub.course_id is not None:
+                existing_fac_assignments = (
+                    db.query(models.Subject)
+                    .join(
+                        models.FacultySubjectAssignment,
+                        models.FacultySubjectAssignment.subject_id == models.Subject.id,
+                    )
+                    .filter(
+                        models.FacultySubjectAssignment.college_id == admin.college_id,
+                        models.FacultySubjectAssignment.faculty_id == faculty_id,
+                        models.Subject.course_id == sub.course_id,
+                    )
+                    .all()
                 )
-                .filter(
-                    models.FacultySubjectAssignment.college_id == admin.college_id,
-                    models.FacultySubjectAssignment.faculty_id == faculty_id,
-                    models.Subject.course_id == sub.course_id,
-                )
-                .all()
-            )
             for existing_sub in existing_fac_assignments:
                 if existing_sub.name.strip().casefold() != sub.name.strip().casefold():
                     raise HTTPException(
@@ -14338,8 +14201,6 @@ def create_app() -> FastAPI:
             if d.code
         }
 
-        default_pw_hash = hash_password("Faculty@123")
-
         for idx, row in enumerate(payload.rows, start=1):
             clean_email = row.email.strip().lower()
             if not clean_email or "@" not in clean_email:
@@ -14370,7 +14231,7 @@ def create_app() -> FastAPI:
                 phone=row.phone.strip() if row.phone else None,
                 designation=row.designation.strip() if row.designation else "Visiting Faculty",
                 role=models.UserRole.FACULTY,
-                password_hash=default_pw_hash,
+                password_hash=None,
                 is_active=True,
                 account_status="active",
             )

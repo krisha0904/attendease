@@ -88,17 +88,6 @@ interface FacultyProfileData {
     face_verified: boolean
     geofence_verified: boolean
   }>
-  leave_history: Array<{
-    id: number
-    start_date: string
-    end_date: string
-    leave_type: string
-    days_count: number
-    reason: string
-    status: string
-    review_remarks: string | null
-    created_at: string | null
-  }>
   availability: Array<{
     id: number
     day_of_week: number
@@ -371,11 +360,10 @@ export function VisitingFacultyPage({
     '3. Assigned Subjects',
     '4. Lecture Schedule',
     '5. Attendance History',
-    '6. Leave History',
-    '7. Availability',
-    '8. Face Registration',
-    '9. Workload Summary',
-    '10. Account Activity',
+    '6. Availability',
+    '7. Face Registration',
+    '8. Workload Summary',
+    '9. Account Activity',
   ]
 
   return (
@@ -488,6 +476,7 @@ export function VisitingFacultyPage({
                   key: 'sort',
                   label: 'Sort By',
                   selected: sortBy,
+                  defaultValue: 'full_name',
                   onChange: (val) => { setSortBy(val === 'all' ? 'full_name' : val); setPage(1) },
                   options: [
                     { value: 'full_name', label: 'Name' },
@@ -901,42 +890,8 @@ export function VisitingFacultyPage({
                   </div>
                 )}
 
-                {/* Tab 6: Leave History */}
+                {/* Tab 6: Availability */}
                 {activeProfileTab === 6 && (
-                  <div className="profile-tab-content">
-                    {profileData.leave_history.length === 0 ? (
-                      <div className="p-6 text-center muted">No leave requests recorded for this faculty member.</div>
-                    ) : (
-                      <table className="admin-data-table">
-                        <thead>
-                          <tr>
-                            <th>Leave Type</th>
-                            <th>Date Range</th>
-                            <th>Days</th>
-                            <th>Reason</th>
-                            <th>Status</th>
-                            <th>Remarks</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {profileData.leave_history.map((lv) => (
-                            <tr key={lv.id}>
-                              <td><strong>{lv.leave_type}</strong></td>
-                              <td>{lv.start_date} to {lv.end_date}</td>
-                              <td>{lv.days_count} Days</td>
-                              <td>{lv.reason}</td>
-                              <td><span className={`badge badge-${lv.status}`}>{lv.status}</span></td>
-                              <td>{lv.review_remarks || '—'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                )}
-
-                {/* Tab 7: Availability */}
-                {activeProfileTab === 7 && (
                   <div className="profile-tab-content">
                     {profileData.availability.length === 0 ? (
                       <div className="p-6 text-center muted">No availability preferences registered yet.</div>
@@ -965,8 +920,8 @@ export function VisitingFacultyPage({
                   </div>
                 )}
 
-                {/* Tab 8: Face Registration */}
-                {activeProfileTab === 8 && (
+                {/* Tab 7: Face Registration */}
+                {activeProfileTab === 7 && (
                   <div className="profile-tab-content">
                     <div className="biometric-overview-box mb-4">
                       <div>
@@ -1026,8 +981,8 @@ export function VisitingFacultyPage({
                   </div>
                 )}
 
-                {/* Tab 9: Workload Summary */}
-                {activeProfileTab === 9 && (
+                {/* Tab 8: Workload Summary */}
+                {activeProfileTab === 8 && (
                   <div className="profile-tab-content">
                     <div className="admin-kpi-grid">
                       <div className="admin-kpi-card">
@@ -1077,8 +1032,8 @@ export function VisitingFacultyPage({
                   </div>
                 )}
 
-                {/* Tab 10: Account Activity */}
-                {activeProfileTab === 10 && (
+                {/* Tab 9: Account Activity */}
+                {activeProfileTab === 9 && (
                   <div className="profile-tab-content">
                     <h4>Recent Login Sessions & Security Events</h4>
                     {profileData.account_activity.length === 0 ? (
