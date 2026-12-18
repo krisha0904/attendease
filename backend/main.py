@@ -3451,7 +3451,10 @@ def create_app() -> FastAPI:
                 .all()
             )
             for existing in existing_templates:
-                other_embedding = face_service.decrypt_embedding(existing.face_embedding)
+                try:
+                    other_embedding = face_service.decrypt_embedding(existing.face_embedding)
+                except face_service.FaceServiceUnavailable:
+                    continue
                 duplicate, score = face_service.compare_embeddings(other_embedding, embedding)
                 if duplicate:
                     _log_biometric(
