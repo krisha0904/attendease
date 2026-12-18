@@ -171,7 +171,7 @@ def verify(instruction: str, frames: list[str]) -> dict[str, bool | float]:
         with _inference_lock:
             detector.setInputSize((width, height))
             _, faces = detector.detect(image)
-            if faces is None or len(faces) != 1 or float(faces[0][-1]) < 0.9:
+            if faces is None or len(faces) != 1 or float(faces[0][-1]) < 0.8:
                 return {"live": False, "score": 0.0}
 
             face = faces[0]
@@ -192,6 +192,6 @@ def verify(instruction: str, frames: list[str]) -> dict[str, bool | float]:
         return {"live": False, "score": 0.0}
 
     score = float(np.mean(real_scores))
-    consistent_live_frames = sum(frame_score >= 0.5 for frame_score in real_scores)
-    live = score >= 0.8 and consistent_live_frames >= int(np.ceil(len(real_scores) * 0.75))
+    consistent_live_frames = sum(frame_score >= 0.45 for frame_score in real_scores)
+    live = score >= 0.55 and consistent_live_frames >= int(np.ceil(len(real_scores) * 0.6))
     return {"live": live, "score": score}
